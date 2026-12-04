@@ -66,6 +66,16 @@ Imports: none.
 `findPoseChain(graph, refIdx)` → `{parent, order, unreachable}` (BFS, most-covisible
 neighbour first); `pairFrames`, `edgeKey`, `pathToRoot`. Imports: none.
 
+### calib/detection-options.js
+The ChArUco detector settings shared by the app's Detection settings panel, the detect worker
+and the command line's flags: `fastMarkers`, `minMarkers` (CharucoParameters, 0-2),
+`recoverMarkers` (refineDetectedMarkers with the board), `minMarkerPerimeterRate`,
+`markerRefinement` (`subpixel` | `none`, marker corners only), `adaptiveThreshWinSizeMax`.
+Exports: `DETECTION_DEFAULTS` (the detector as it was before the settings existed),
+`normalizeDetectionOptions` (fills defaults, reads numeric strings, throws naming the setting),
+`detectorKey` (cache key of what builds the detectors), `changedDetectionOptions`,
+`describeDetectionOptions` (log text), `MARKER_REFINEMENTS`. Imports: none.
+
 ### calib/frame-selection.js
 `stridedFrames(total, target)`; `parseFrameList(text)` (the CLI's `--frames`: 0-based numbers and
 inclusive ranges → sorted, unique; throws on a bad token); `selectFramesForCoverage(samples,
@@ -135,7 +145,8 @@ loading/detect-pool, loading/calib-client, loading/folder-loader, import-export/
 ## ui/
 
 ### ui/app-state.js
-`state` (views, board, detections, sampledFrames, thumbnails, intrinsics[],
+`state` (views, board, detectionOptions (the last batch run's detector settings, saved with
+the session), detections, sampledFrames, thumbnails, intrinsics[],
 extrinsics[], extrinsicsMeta, reproj, reprojByFrame, sbaResult, referenceView,
 exclusions{intrinsics,extrinsics}, overlays, activeExclusion), `controllers`
 {video, pool, calib}, `viewNames`, `cameraColor`, `resetCalibrationState`,
@@ -189,11 +200,11 @@ Auto for board.toml `preset = "auto"`), the Board preset select (Custom / Auto /
 boards; a preset fills and locks the fields; `boardPresetChoice`), `?board=` / `?square=`
 URL parameters (`boardSetByUrl`: a URL board wins over board.toml), Auto (`resolvePreset`
 before the pattern probe: `pool.markers` on the current frame then up to 11 more, through
-calib/board-identify's `AUTO_SEARCH` and `sizeAmbiguityText`, cached per session), sampling info, `detectCurrentFrame`,
+calib/board-identify's `AUTO_SEARCH` and `sizeAmbiguityText`, cached per session), sampling info, the Detection settings panel (`getDetectionOptions`, `setDetectionForm`), `detectCurrentFrame`,
 `runBatchDetection` (sequential decode → pool, in-flight cap, cancel, throttled
 progress, summary log), `renderResults` (strip + virtual table + filters), `stepSampled`.
 Imports: app-state, calib/detection-store, calib/board, calib/board-presets,
-calib/board-identify, calib/frame-selection, log-panel, stages, frame-strip, virtual-table,
+calib/board-identify, calib/frame-selection, calib/detection-options, log-panel, stages, frame-strip, virtual-table,
 events, video-panel.
 
 ### ui/stage-intrinsics.js
@@ -239,7 +250,9 @@ samples' when the header says 0. Exports: `readSampleTable`, `completeSamples`,
 `trackDurationSec`, `CHUNK_SIZE`. Imports: none.
 
 ### loading/detect-worker.js  (classic worker)
-`importScripts` opencv.js; caches dictionary/board/detectors per board key; `detect`
+`importScripts` opencv.js; caches dictionary/board/detectors per board key and detector
+settings (`configure` options, calib/detection-options.js; optional marker recovery runs
+`refineDetectedMarkers` before `detectBoard`); `detect`
 draws the transferred VideoFrame/ImageBitmap to an OffscreenCanvas, runs
 `detectMarkers` + `detectBoard`, optional JPEG thumbnail; replies with transferred
 typed arrays. A `detect` message with `gray` (Uint8Array luma, the command line's
@@ -248,7 +261,8 @@ board configured), in each of a list of dictionaries until one finds enough, wit
 marker's 4 corners (board identification); takes `image` or `gray` too.
 
 ### loading/detect-pool.js
-`DetectorPool({size, log})` — `init`, `configure(board)`, `detect({frame, view, image | gray,
+`DetectorPool({size, log})` — `init`, `configure(board, options)` (options checked by
+calib/detection-options), `detect({frame, view, image | gray,
 width, height, wantThumb})` → Promise, `markers({frame, view, image | gray, width, height,
 dictNames, enough})` → Promise (no configure needed), least-loaded dispatch, `stats`, `terminate`.
 
@@ -290,7 +304,8 @@ SBA + reprojection metadata (flat arrays). Imports: calib/board.
 `serializeSession(state)`, `validateSession(saved, state)`, `restoreSession(saved, state)`,
 `saveText(filename, content, {type, startIn})` (save dialog opened in the `startIn`
 folder via the File System Access API, else a download), `downloadText`,
-`SESSION_FORMAT_VERSION`. Imports: calib/detection-store.
+`SESSION_FORMAT_VERSION`. Saves `detectionOptions` (null in sessions saved before the
+detector settings existed = defaults). Imports: calib/detection-store.
 
 ---
 
@@ -309,7 +324,10 @@ otherwise board.toml as the app reads it (its `preset` key, `"auto"` included), 
 flags overriding its values; without either, all five board flags. Auto (`autoBoard`): `pool.markers`
 on gray frames (fast seek) spread over the sampled frames, every view, through
 `identifyCalibioBoard` with `--square` (or board.toml's `square_length`) as the size hint; when
-it can't decide, exit 3 with the app's message. `--list-boards`. Same defaults as the app's form.
+it can't decide, exit 3 with the app's message. `--list-boards`. Detector settings
+(`detectionArgs`): `--fast-markers`, `--min-markers`, `--marker-recovery`, `--min-marker-size`,
+`--marker-refinement`, `--max-threshold-window` → calib/detection-options, also used by the
+pattern probe; recorded in the report's `options.detection` and the session. Same defaults as the app's form.
 `--help` lists every option. Imports (besides the pipeline): calib/board-presets, calib/board-identify.
 
 ### cli/ffmpeg-video.mjs

@@ -32,7 +32,6 @@ Read the documentation at https://talmolab.github.io/luc3d-docs/#camera-calibrat
   a pool of OpenCV.js web workers (detectors built once per board config). Frames
   are never drawn to the display during the run, back-pressure keeps memory flat,
   and progress is one throttled bar. Thousands of frames are fine; the UI stays live.
-  The top bar sets how many detection and calibration workers run (empty = Auto).
 - **Detection settings** (current frame and batch, saved with the session): minimum
   adjacent markers per ChArUco corner, fast marker search, and under *Advanced* marker
   recovery, minimum marker size, marker corner refinement and the largest

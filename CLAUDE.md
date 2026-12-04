@@ -36,13 +36,23 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    every other output is closed immediately. Feeding pauses while >`maxPending`
    wanted frames await the consumer, so memory is bounded. `VideoFrame`s are
    TRANSFERRED to `detect-worker.js` (OpenCV.js in the worker; dictionary/board/
-   detectors cached per board config) and closed there. Per-view in-flight cap is
+   detectors cached per board config and detector settings) and closed there. Per-view in-flight cap is
    2. Thumbnails (160 px JPEG Blobs, view 0) are produced by the worker from the
    frame it already has — never re-decoded. The pool uses most cores
    (`min(12, hardwareConcurrency - 2)` workers). "Fast marker search" (opt-in)
    finds markers on a half-resolution image and refines corners at full
    resolution: ~2x faster on frames with a board, but small/far boards lose
    corners, so it is off by default.
+1a. **Detector settings** (`calib/detection-options.js`, the Detection settings panel, the
+   CLI's `--min-markers`, `--marker-recovery`, `--min-marker-size`, `--marker-refinement`,
+   `--max-threshold-window`). `DETECTION_DEFAULTS` are OpenCV's defaults plus subpixel marker
+   corners — exactly the detector before the settings existed (checked: identical detections
+   on the sample and real sessions); keep it that way unless a change is measured. Every value
+   is checked in one place (`normalizeDetectionOptions`; OpenCV asserts on a zero minimum
+   marker size). The settings of a batch run are stored in `state.detectionOptions`, saved with
+   the session and in the CLI report. Auto board identification (`markers` requests) uses
+   OpenCV's defaults regardless. Marker recovery accepts a re-read candidate within the
+   dictionary's correction capacity: DICT_4X4_1000 has 0 correction bits, DICT_5X5_1000 2.
 1b. **Display decode is streaming** (`_decodeForDisplay`). The decoder stays OPEN
    between seeks: stepping/playback feeds only the next chunk(s) and waits for the
    target frame to be emitted (outputs come in presentation order); everything the
