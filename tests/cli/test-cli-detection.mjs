@@ -28,6 +28,8 @@ function cli(args, tag) {
 }
 /** The TOML without its comment lines (they carry the creation time). */
 const body = (t) => t.split('\n').filter(l => !l.startsWith('#')).join('\n');
+/** A session's detections without the per-detection timings (`ms`, which differ run to run). */
+const detections = (session) => JSON.stringify(session.detections.frames.map(f => [f.frame, f.views.map(v => v && { ...v, ms: undefined })]));
 const corners = (r) => r.report.detection.cornersPerView.reduce((a, b) => a + b, 0);
 
 let plain = null;
@@ -40,7 +42,7 @@ test('the defaults given explicitly = no flags (same detections, same calibratio
     assert.equal(p.code, 0, p.stderr);
     assert.equal(explicit.code, 0, explicit.stderr);
     assert.equal(body(explicit.toml), body(p.toml));
-    assert.equal(JSON.stringify(explicit.session.detections), JSON.stringify(p.session.detections));
+    assert.equal(detections(explicit.session), detections(p.session));
     assert.deepEqual(p.report.options.detection, {
         fastMarkers: false, minMarkers: 2, recoverMarkers: false, minMarkerPerimeterRate: 0.03, markerRefinement: 'subpixel', adaptiveThreshWinSizeMax: 23,
     });
