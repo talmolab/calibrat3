@@ -85,6 +85,67 @@ python3 server.py            # http://localhost:8080/  (adds HTTP Range support)
    *Refine (bundle adjustment)*. Exclude frames from the cross-view set if needed.
 5. **Export** — download `calibration.toml` / JSON, or save the session.
 
+### Command line (no browser)
+
+`cli/calibrate.mjs` runs the same pipeline in plain Node, with **ffmpeg** decoding the
+videos — for clusters, scripts, and codecs your browser cannot decode (headless
+Chromium on Linux has no HEVC). It takes the same session folder and writes the same
+`calibration.toml` as the app's Export, using the app's own code (detect/calib workers in
+`worker_threads`, same OpenCV.js build, same defaults as the app's buttons).
+
+```bash
+node cli/calibrate.mjs <session-folder> --out calibration.toml [--target 600]
+node cli/calibrate.mjs <session-folder> --out calibration.toml --all-frames \
+    --session-out session.calibrat3.json --report report.json
+node cli/calibrate.mjs --help          # every option (board, intrinsics, SBA, threads)
+```
+
+The board comes from the session's `board.toml` (the file the app reads and its Export
+writes); `--board-x`, `--board-y`, `--square`, `--marker` and `--dict` override its values.
+Without a `board.toml` all five are required: the CLI never guesses a board.
+
+Needs Node ≥ 20 and `ffmpeg` / `ffprobe` on the `PATH` (or `--ffmpeg /path/to/ffmpeg`);
+nothing to install (`npm install` is not needed). Frame numbers are 0-based and are the
+app's: frame N is the N-th picture in presentation order, B-frames included
+(`tests/cli/test-ffmpeg-frames.mjs`). `--session-out` writes a session file the app can
+open (open the same folder, then *Load session*) to inspect detections, errors and
+overlays; `--report` writes the detection counts, intrinsics, reprojection errors
+before/after bundle adjustment, camera positions and timings as JSON. Progress goes to
+stderr, one line every 10 s during detection.
+
+Parity with the app (`tests/e2e/cli-parity.mjs`, same session, same sampled frames):
+the gray image ffmpeg gives differs from the one the app's detect worker gets from the
+browser by 0.006 grey levels on average; corner positions differ by 0.002 px (median);
+camera positions by < 0.1 mm; the cross-view reprojection error is the same to 3
+decimals (sample session 0.112 px, 4-camera synthetic session 0.124 px).
+
+#### On a Slurm cluster
+
+CPU only; ffmpeg decodes HEVC in software. One-time setup in your home directory:
+
+```bash
+# Node (calibrat3 needs >= 20; 22.23.2 also runs the LUC3D command line, which needs >= 22.15)
+# (a prebuilt tarball, no root needed)
+mkdir -p ~/opt && cd ~/opt
+curl -LO https://nodejs.org/dist/v22.23.2/node-v22.23.2-linux-x64.tar.xz
+tar xf node-v22.23.2-linux-x64.tar.xz
+echo 'export PATH=$HOME/opt/node-v22.23.2-linux-x64/bin:$PATH' >> ~/.bashrc
+git clone https://github.com/talmolab/calibrat3.git ~/calibrat3
+```
+
+Then submit a job (`cli/slurm-calibrate.sbatch` is a template; pick your cluster's partition):
+
+```bash
+sbatch -p <partition> --cpus-per-task 16 --mem 12G --time 2:00:00 \
+    ~/calibrat3/cli/slurm-calibrate.sbatch /path/to/session /path/to/calibration.toml --target 600
+```
+
+The job runs `module load ffmpeg/6.1` (set `FFMPEG_MODULE` to your cluster's ffmpeg module, or
+to an empty string if ffmpeg is already on the `PATH`) and uses the CPUs Slurm gave it
+(`SLURM_CPUS_PER_TASK`): one detection thread per CPU (minus one), each with its own
+OpenCV runtime (~150 MB). Memory: about 4 GB plus 0.25 GB per CPU. Do not run large
+sessions on the login node.
+
 ### Keyboard
 
 | Key | Action |
@@ -108,9 +169,10 @@ ui/             app state, log panel, stages, video panel, overlays, frame strip
 loading/        video decoder + batch iterator, detect worker + pool, calib worker + client,
                 folder loader
 import-export/  toml, calibration JSON, session save/load
+cli/            command line: calibrate.mjs, ffmpeg frame reader, Web Worker API over worker_threads
 lib/            vendored deps with PROVENANCE.txt: opencv (4.13.0), sba-solver-wasm (0.2.0), mp4box (0.5.2)
 sample_session/ sleap-anipose minimal_session (4 short videos + board.toml)
-tests/          Node ESM unit tests (node tests/run-mjs-tests.mjs)
+tests/          Node ESM unit tests (node tests/run-mjs-tests.mjs; tests/cli/ = command line, needs ffmpeg)
 .github/workflows/  Pages deploy from main + PR previews
 ```
 
@@ -130,6 +192,7 @@ python3 server.py 8080 &
 node tests/e2e/smoke-pipeline.mjs                                   # sample session, full pipeline
 SESSION=/tmp/synthetic_session node tests/e2e/stress-synthetic.mjs  # 4 cams × 1200 frames vs ground truth
 SESSION=/path/to/real/session TARGET=600 node tests/e2e/real-session.mjs  # playback smoothness + pipeline report (+ anipose reference comparison)
+SESSION=/path/to/session TARGET=100 node tests/e2e/cli-parity.mjs        # command line vs app on the same session (starts its own server)
 ```
 
 The stress session is generated by `scripts/make_synthetic_session.py` (numpy,
