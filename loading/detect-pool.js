@@ -6,6 +6,8 @@
  * runtime (~10 MB of JS + WASM each), so keep the pool small.
  */
 
+import { normalizeDetectionOptions, detectorKey } from '../calib/detection-options.js';
+
 export class DetectorPool {
     /**
      * @param {{size?:number, workerUrl?:string|URL, log?:Function}} [opts]
@@ -54,10 +56,14 @@ export class DetectorPool {
 
     get totalInFlight() { return this.inFlight.reduce((a, b) => a + b, 0); }
 
-    /** Build detectors for `board` in every worker (cached by config key). */
+    /**
+     * Build detectors for `board` in every worker (cached by config key). `options`: the
+     * detector settings of calib/detection-options.js (checked here; missing ones take the defaults).
+     */
     async configure(board, options = {}) {
+        options = normalizeDetectionOptions(options);
         await this.init();
-        const key = `${board.boardX}x${board.boardY}|${board.squareLength}|${board.markerLength}|${board.dictName}|legacy=${!!board.legacyPattern}|fast=${options.fastMarkers !== false}|minMarkers=${options.minMarkers ?? 2}|recover=${!!options.recoverMarkers}|minPerimeter=${options.minMarkerPerimeterRate ?? 0.03}|refinement=${options.markerRefinement ?? 'subpixel'}|thresholdMax=${options.adaptiveThreshWinSizeMax ?? 23}`;
+        const key = `${board.boardX}x${board.boardY}|${board.squareLength}|${board.markerLength}|${board.dictName}|legacy=${!!board.legacyPattern}|fast=${options.fastMarkers}|${detectorKey(options)}`;
         if (key === this.boardKey) return;
         await Promise.all(this.workers.map((w) => new Promise((resolve, reject) => {
             const onMsg = (e) => {

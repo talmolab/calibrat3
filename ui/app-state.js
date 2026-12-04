@@ -26,6 +26,8 @@ export const state = {
     board: { ...DEFAULT_BOARD },
     /** @type {import('../calib/detection-store.js').DetectionStore|null} */
     detections: null,
+    /** Detector settings of the last batch run (calib/detection-options.js); saved with the session. null = not recorded (defaults). */
+    detectionOptions: null,
     /** @type {number[]} frames that were sampled in the last batch run */
     sampledFrames: [],
     /** @type {Map<number, Blob>} frame -> JPEG thumbnail (view 0), captured during the batch pass */
@@ -82,6 +84,7 @@ export const cameraColor = (i) => CAMERA_COLORS[i % CAMERA_COLORS.length];
 export function resetCalibrationState() {
     state.detections = null;
     state.sampledFrames = [];
+    state.detectionOptions = null;
     for (const b of state.thumbnails.values()) if (b && typeof b.close === 'function') b.close();
     state.thumbnails = new Map();
     state.liveDetection = null;

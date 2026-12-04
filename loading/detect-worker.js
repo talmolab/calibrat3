@@ -6,9 +6,9 @@
  * board config and reused for every frame.
  *
  * Protocol (all messages carry `type`):
- *   -> {type:'configure', board, options?:{fastMarkers?:boolean, minMarkers?:number,
- *          recoverMarkers?:boolean, minMarkerPerimeterRate?:number, markerRefinement?:'none'|'subpixel',
- *          adaptiveThreshWinSizeMax?:number}}
+ *   -> {type:'configure', board, options?:{fastMarkers, minMarkers, recoverMarkers,
+ *          minMarkerPerimeterRate, markerRefinement, adaptiveThreshWinSizeMax}}
+ *          (calib/detection-options.js; missing values take its DETECTION_DEFAULTS)
  *   <- {type:'configured', key}
  *   -> {type:'detect', requestId, frame, view, image: VideoFrame|ImageBitmap, width, height,
  *          wantThumb?:boolean, thumbWidth?:number}
@@ -31,7 +31,7 @@
 importScripts('../lib/opencv/opencv.js');
 
 let CV = null;
-let M = null;            // { board } — the ESM board module (dynamic import works in classic workers)
+let M = null;            // { board, detection } — ESM modules (dynamic import works in classic workers)
 let det = null;          // cached detector bundle
 let canvas = null, ctx = null;
 let thumbCanvas = null, thumbCtx = null;
@@ -68,8 +68,8 @@ function whenOpenCVReady(cvObj) {
 
 (async () => {
     try {
-        const [{ module: m }, board] = await Promise.all([whenOpenCVReady(cv), import('../calib/board.js')]);
-        CV = m; M = { board };
+        const [{ module: m }, board, detection] = await Promise.all([whenOpenCVReady(cv), import('../calib/board.js'), import('../calib/detection-options.js')]);
+        CV = m; M = { board, detection };
         ready = true;
         postMessage({ type: 'ready' });
         while (queue.length) handle(queue.shift());
@@ -105,28 +105,14 @@ function dispose() {
     det = null;
 }
 
-let fastMarkers = true;    // search markers on a half-resolution image when the frame is large; corners are refined at full resolution
+let fastMarkers = false;   // search markers on a half-resolution image when the frame is large; corners are refined at full resolution
 
 function configure(board, options) {
-    const minMarkers = options.minMarkers ?? 2;
-    if (!Number.isInteger(minMarkers) || minMarkers < 0 || minMarkers > 2) {
-        throw new Error('minMarkers must be 0, 1 or 2');
-    }
-    const recoverMarkers = !!options.recoverMarkers;
-    const markerRefinement = options.markerRefinement ?? 'subpixel';
-    if (!['none', 'subpixel'].includes(markerRefinement)) {
-        throw new Error('Marker corner refinement must be none or subpixel');
-    }
-    const adaptiveThreshWinSizeMax = options.adaptiveThreshWinSizeMax ?? 23;
-    if (!Number.isInteger(adaptiveThreshWinSizeMax) || adaptiveThreshWinSizeMax < 3) {
-        throw new Error('Maximum threshold window must be an integer of at least 3 px');
-    }
-    const minMarkerPerimeterRate = options.minMarkerPerimeterRate ?? 0.03;
-    if (!Number.isFinite(minMarkerPerimeterRate) || minMarkerPerimeterRate < 0 || minMarkerPerimeterRate > 4) {
-        throw new Error('Minimum marker size must be between 0 and 4');
-    }
-    fastMarkers = options.fastMarkers !== false;
-    const key = `${boardKey(board)}|minMarkers=${minMarkers}|recover=${recoverMarkers}|minPerimeter=${minMarkerPerimeterRate}|refinement=${markerRefinement}|thresholdMax=${adaptiveThreshWinSizeMax}`;
+    // Detector settings (calib/detection-options.js); the defaults reproduce the detector as it
+    // was before they existed.
+    const o = M.detection.normalizeDetectionOptions(options);
+    fastMarkers = o.fastMarkers;
+    const key = `${boardKey(board)}|${M.detection.detectorKey(o)}`;
     if (det && det.key === key) { postMessage({ type: 'configured', key }); return; }
     dispose();
     const dictId = DICT_IDS()[board.dictName];
@@ -139,16 +125,16 @@ function configure(board, options) {
     const cvBoard = new CV.aruco_CharucoBoard(new CV.Size(layout.sizeX, layout.sizeY), board.squareLength, board.markerLength, dictionary, ids);
     ids.delete();
     const detectorParams = new CV.aruco_DetectorParameters();
-    detectorParams.minMarkerPerimeterRate = minMarkerPerimeterRate;
-    detectorParams.adaptiveThreshWinSizeMax = adaptiveThreshWinSizeMax;
-    // ChArUco corners are refined independently of this marker setting.
-    detectorParams.cornerRefinementMethod = markerRefinement === 'none' ? CV.CORNER_REFINE_NONE : CV.CORNER_REFINE_SUBPIX;
+    detectorParams.minMarkerPerimeterRate = o.minMarkerPerimeterRate;
+    detectorParams.adaptiveThreshWinSizeMax = o.adaptiveThreshWinSizeMax;
+    // Marker corners only: ChArUco corners always get subpixel refinement in detectBoard.
+    detectorParams.cornerRefinementMethod = o.markerRefinement === 'none' ? CV.CORNER_REFINE_NONE : CV.CORNER_REFINE_SUBPIX;
     const refineParams = new CV.aruco_RefineParameters(10.0, 3.0, true);
     const arucoDetector = new CV.aruco_ArucoDetector(dictionary, detectorParams, refineParams);
     const charucoParams = new CV.aruco_CharucoParameters();
-    charucoParams.minMarkers = minMarkers;
+    charucoParams.minMarkers = o.minMarkers;
     const charucoDetector = new CV.aruco_CharucoDetector(cvBoard, charucoParams, detectorParams, refineParams);
-    det = { key, dictionary, board: cvBoard, detectorParams, refineParams, arucoDetector, charucoParams, charucoDetector, recoverMarkers, cornerIdOffset: layout.cornerIdOffset };
+    det = { key, dictionary, board: cvBoard, detectorParams, refineParams, arucoDetector, charucoParams, charucoDetector, recoverMarkers: o.recoverMarkers, cornerIdOffset: layout.cornerIdOffset };
     postMessage({ type: 'configured', key });
 }
 

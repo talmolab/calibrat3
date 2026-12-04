@@ -14,6 +14,7 @@ import { normalizeBoard, numCorners, numMarkers, legacyPatternDiffers } from '..
 import { CALIBIO_PRESETS, presetById, presetBoard, presetForBoard } from '../calib/board-presets.js';
 import { identifyCalibioBoard, AUTO_SEARCH, sizeAmbiguityText } from '../calib/board-identify.js';
 import { stridedFrames } from '../calib/frame-selection.js';
+import { normalizeDetectionOptions, changedDetectionOptions, describeDetectionOptions } from '../calib/detection-options.js';
 import { log, fmtMs } from './log-panel.js';
 import { $, el, intInput, numInput, setStageStatus, expandStage, setEnabled, showError, Progress, errorColor } from './stages.js';
 import { FrameStrip, viridisLike } from './frame-strip.js';
@@ -324,15 +325,31 @@ function plannedFrames() {
     return stridedFrames(state.totalFrames, Math.max(1, intInput('targetSamples', 100)));
 }
 
-function getDetectionOptions() {
-    return {
+// ---- detection settings (calib/detection-options.js) -------------------------------
+
+/** The Detection settings panel, checked: throws with the setting's name when a value is out of range. */
+export function getDetectionOptions() {
+    return normalizeDetectionOptions({
         fastMarkers: $('fastDetectCheck').checked,
-        minMarkers: Math.max(0, Math.min(2, intInput('minMarkers', 2))),
+        minMarkers: $('minMarkers').value,
         recoverMarkers: $('recoverMarkersCheck').checked,
-        minMarkerPerimeterRate: Math.max(0, Math.min(4, numInput('minMarkerPerimeterRate', 0.03))),
+        minMarkerPerimeterRate: $('minMarkerPerimeterRate').value,
         markerRefinement: $('markerRefinement').value,
-        adaptiveThreshWinSizeMax: Math.max(3, intInput('adaptiveThreshWinSizeMax', 23)),
-    };
+        adaptiveThreshWinSizeMax: $('adaptiveThreshWinSizeMax').value,
+    });
+}
+
+/** Fill the panel (a restored session's settings; null = defaults). Opens Advanced when one of its settings is not the default. */
+export function setDetectionForm(options) {
+    const o = normalizeDetectionOptions(options || {});
+    $('fastDetectCheck').checked = o.fastMarkers;
+    $('minMarkers').value = String(o.minMarkers);
+    $('recoverMarkersCheck').checked = o.recoverMarkers;
+    $('minMarkerPerimeterRate').value = String(o.minMarkerPerimeterRate);
+    $('markerRefinement').value = o.markerRefinement;
+    $('adaptiveThreshWinSizeMax').value = String(o.adaptiveThreshWinSizeMax);
+    const c = changedDetectionOptions(o);
+    if (['recoverMarkers', 'minMarkerPerimeterRate', 'markerRefinement', 'adaptiveThreshWinSizeMax'].some(k => k in c)) $('detectionAdvanced').open = true;
 }
 
 // ---- single frame --------------------------------------------------------------
@@ -374,10 +391,11 @@ export async function runBatchDetection() {
     const pool = controllers.pool;
     const vc = controllers.video;
     if (state.isPlaying) vc.stopPlayback();
-    let board;
-    const options = getDetectionOptions();
-    try { await resolvePreset(); }
-    catch (e) { showError(e.message); return; }
+    let board, options;
+    try {
+        options = getDetectionOptions();
+        await resolvePreset();
+    } catch (e) { showError(e.message); return; }
     try { board = await resolvePattern(getBoardFromForm(), options); state.board = board; }
     catch (e) { showError(`Board pattern probe failed: ${e.message}`); return; }
     const { frames, stride } = plannedFrames();
@@ -395,7 +413,8 @@ export async function runBatchDetection() {
     setStageStatus('stage2', 'Detecting…', 'active');
     progress.show(`0 / ${totalJobs}`);
     $('detectionResults').style.display = 'none';
-    log(`Batch detection: ${frames.length} frames (stride ${stride}) × ${nViews} views = ${totalJobs} detections, board ${board.boardX}x${board.boardY} ${board.dictName}, ${pool.size} worker(s)`);
+    log(`Batch detection: ${frames.length} frames (stride ${stride}) × ${nViews} views = ${totalJobs} detections, board ${board.boardX}x${board.boardY} ${board.dictName}, detector ${describeDetectionOptions(options)}, ${pool.size} worker(s)`);
+    state.detectionOptions = options;
 
     const store = new DetectionStore(viewNames());
     state.detections = store;
