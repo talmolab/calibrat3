@@ -32,6 +32,12 @@ Read the documentation at https://talmolab.github.io/luc3d-docs/#camera-calibrat
   a pool of OpenCV.js web workers (detectors built once per board config). Frames
   are never drawn to the display during the run, back-pressure keeps memory flat,
   and progress is one throttled bar. Thousands of frames are fine; the UI stays live.
+  The top bar sets how many detection and calibration workers run (empty = Auto).
+- **Detection settings** (current frame and batch, saved with the session): minimum
+  adjacent markers per ChArUco corner, fast marker search, and under *Advanced* marker
+  recovery, minimum marker size, marker corner refinement and the largest
+  adaptive-threshold window. The defaults are the detector as it always was (OpenCV's
+  defaults); the command line takes the same settings as flags (`--min-markers`, ...).
 - **Detection results without DOM bloat:** a canvas frame strip (one column per
   sampled frame) plus a virtualized, filterable table in a fixed-height scroller.
 - **Intrinsics** per camera in a calibration worker with progress, selectable
@@ -115,6 +121,11 @@ numbers and inclusive ranges (`0-99,150,200-210`), or `@FILE` with them (commas 
 one per line works). It replaces `--target`/`--all-frames`, and calibrates a part of a take from
 the original videos, where an app session would need a cut copy. A frame past the end of the
 video is a usage error (exit 2).
+
+**Detector settings.** `--fast-markers`, `--min-markers 0|1|2`, `--marker-recovery`,
+`--min-marker-size R`, `--marker-refinement subpixel|none` and `--max-threshold-window PX` are
+the app's Detection settings; without them the CLI detects exactly as before they existed. The
+report's `options.detection` and the `--session-out` session record what was used.
 
 **Board.** Without `--board`, the board comes from the session's `board.toml` (the file the
 app reads and its Export writes), read as the app reads it: `preset = "<id or SKU>"` fills the
