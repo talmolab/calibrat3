@@ -68,7 +68,7 @@ neighbour first); `pairFrames`, `edgeKey`, `pathToRoot`. Imports: none.
 
 ### calib/detection-options.js
 The ChArUco detector settings shared by the app's Detection settings panel, the detect worker
-and the command line's flags: `fastMarkers`, `minMarkers` (CharucoParameters, 0-2),
+and the command line's flags: `fastMarkers`, `minMarkers` (CharucoParameters, 1 or 2),
 `recoverMarkers` (refineDetectedMarkers with the board), `minMarkerPerimeterRate`,
 `markerRefinement` (`subpixel` | `none`, marker corners only), `adaptiveThreshWinSizeMax`.
 Exports: `DETECTION_DEFAULTS` (the detector as it was before the settings existed),

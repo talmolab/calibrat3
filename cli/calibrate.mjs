@@ -86,7 +86,7 @@ Sampling and detection (stage 2):
 
 Detector settings (the app's Detection settings panel; the defaults are the detector as it was
 before these settings existed):
-  --min-markers N             0 | 1 | 2: detected markers next to a ChArUco corner needed to
+  --min-markers N             1 | 2: detected markers next to a ChArUco corner needed to
                               keep it (default 2, OpenCV's); 1 keeps corners at the board edge
                               and next to a missed marker
   --marker-recovery           re-read rejected marker candidates where the board predicts a

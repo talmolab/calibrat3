@@ -53,6 +53,12 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    the session and in the CLI report. Auto board identification (`markers` requests) uses
    OpenCV's defaults regardless. Marker recovery accepts a re-read candidate within the
    dictionary's correction capacity: DICT_4X4_1000 has 0 correction bits, DICT_5X5_1000 2.
+   Measured with the CLI (2026-12-04, sample + a 4-camera and a 10-camera HEVC session,
+   300 sampled frames): settings that add corners also add error — on the 10-camera
+   session min markers 1 gave +32 % corners and p95 0.32 -> 1.00 px after SBA, recovery
+   +30 % corners and 0.32 -> 0.43 px; marker refinement None was slightly worse
+   everywhere; min marker size 0.015 changed nothing; window 53 px added < 2 % corners.
+   `minMarkers` 0 found exactly what 1 found everywhere, so only 1 and 2 are offered.
 1b. **Display decode is streaming** (`_decodeForDisplay`). The decoder stays OPEN
    between seeks: stepping/playback feeds only the next chunk(s) and waits for the
    target frame to be emitted (outputs come in presentation order); everything the

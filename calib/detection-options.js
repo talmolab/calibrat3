@@ -10,9 +10,12 @@
  *
  *  - fastMarkers: search markers on a half-resolution image when the longest side is
  *    >= 1400 px; ChArUco corners are still refined at full resolution.
- *  - minMarkers (CharucoParameters.minMarkers, 0-2): a ChArUco corner is kept when at
+ *  - minMarkers (CharucoParameters.minMarkers, 1 or 2): a ChArUco corner is kept when at
  *    least this many of its neighbouring markers were found. 1 keeps corners at the board
- *    edge and next to a missed marker.
+ *    edge and next to a missed marker (more corners, and more mislocated ones: on a
+ *    10-camera session +32 % corners, p95 reprojection 0.32 -> 1.00 px). OpenCV also takes
+ *    0, but a corner is interpolated from its neighbouring markers, so 0 found exactly what
+ *    1 found on every session measured; it is not offered.
  *  - recoverMarkers (ArucoDetector.refineDetectedMarkers with the board): re-reads
  *    rejected candidates where the board layout predicts a missing marker. A candidate is
  *    accepted when its bits are within the dictionary's correction capacity of the expected
@@ -52,8 +55,8 @@ export function normalizeDetectionOptions(o = {}) {
         markerRefinement: given('markerRefinement') ? String(o.markerRefinement) : d.markerRefinement,
         adaptiveThreshWinSizeMax: num('adaptiveThreshWinSizeMax'),
     };
-    if (!Number.isInteger(out.minMarkers) || out.minMarkers < 0 || out.minMarkers > 2) {
-        throw new Error(`Min adjacent markers must be 0, 1 or 2 (got ${o.minMarkers})`);
+    if (!Number.isInteger(out.minMarkers) || out.minMarkers < 1 || out.minMarkers > 2) {
+        throw new Error(`Min adjacent markers must be 1 or 2 (got ${o.minMarkers})`);
     }
     if (!Number.isFinite(out.minMarkerPerimeterRate) || out.minMarkerPerimeterRate <= 0 || out.minMarkerPerimeterRate > 4) {
         throw new Error(`Minimum marker size must be a number > 0 and <= 4 (got ${o.minMarkerPerimeterRate})`);

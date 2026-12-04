@@ -25,7 +25,7 @@ test('form and command-line strings are read as numbers; empty means default', (
 test('out-of-range values throw, naming the setting (OpenCV asserts on a zero minimum size)', () => {
     assert.throws(() => normalizeDetectionOptions({ minMarkers: 3 }));
     assert.throws(() => normalizeDetectionOptions({ minMarkers: 1.5 }));
-    assert.throws(() => normalizeDetectionOptions({ minMarkers: -1 }));
+    assert.throws(() => normalizeDetectionOptions({ minMarkers: 0 }));   // OpenCV takes it, but it finds what 1 finds
     assert.throws(() => normalizeDetectionOptions({ minMarkerPerimeterRate: 0 }));
     assert.throws(() => normalizeDetectionOptions({ minMarkerPerimeterRate: 4.5 }));
     assert.throws(() => normalizeDetectionOptions({ minMarkerPerimeterRate: 'abc' }));
@@ -36,7 +36,7 @@ test('out-of-range values throw, naming the setting (OpenCV asserts on a zero mi
     try { normalizeDetectionOptions({ minMarkerPerimeterRate: 0 }); } catch (e) { msg = e.message; }
     assert.ok(msg.startsWith('Minimum marker size'), msg);
     // The edges of the ranges are allowed.
-    assert.equal(normalizeDetectionOptions({ minMarkers: 0 }).minMarkers, 0);
+    assert.equal(normalizeDetectionOptions({ minMarkers: 1 }).minMarkers, 1);
     assert.equal(normalizeDetectionOptions({ minMarkerPerimeterRate: 4 }).minMarkerPerimeterRate, 4);
     assert.equal(normalizeDetectionOptions({ adaptiveThreshWinSizeMax: 3 }).adaptiveThreshWinSizeMax, 3);
 });

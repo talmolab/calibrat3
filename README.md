@@ -121,7 +121,7 @@ one per line works). It replaces `--target`/`--all-frames`, and calibrates a par
 the original videos, where an app session would need a cut copy. A frame past the end of the
 video is a usage error (exit 2).
 
-**Detector settings.** `--fast-markers`, `--min-markers 0|1|2`, `--marker-recovery`,
+**Detector settings.** `--fast-markers`, `--min-markers 1|2`, `--marker-recovery`,
 `--min-marker-size R`, `--marker-refinement subpixel|none` and `--max-threshold-window PX` are
 the app's Detection settings; without them the CLI detects exactly as before they existed. The
 report's `options.detection` and the `--session-out` session record what was used.

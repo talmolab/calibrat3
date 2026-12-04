@@ -145,9 +145,8 @@
                     <div class="config-panel">
                         <h3>Detection settings</h3>
                         <div class="config-row">
-                            <div class="config-item"><label for="minMarkers" title="Minimum detected adjacent markers required for each ChArUco corner (minMarkers). Lower values retain more corners on partially visible boards.">Min adjacent markers / corner</label>
+                            <div class="config-item"><label for="minMarkers" title="Detected markers next to a ChArUco corner needed to keep it (OpenCV minMarkers, default 2). 1 keeps corners at the board edge and next to a missed marker: more corners, but also more mislocated ones.">Min adjacent markers / corner</label>
                                 <select id="minMarkers">
-                                    <option value="0">0 — no minimum</option>
                                     <option value="1">1 — allow one marker</option>
                                     <option value="2" selected>2 — require both (OpenCV default)</option>
                                 </select>
@@ -159,7 +158,7 @@
                             <div class="config-row">
                                 <div class="config-item"><label class="overlay-checkbox" title="Re-read rejected marker candidates where the board layout predicts a missing marker (OpenCV refineDetectedMarkers). A candidate is accepted within the dictionary's error-correction capacity: DICT_4X4_1000 has none, so with it only exact reads are recovered. Off by default."><input type="checkbox" id="recoverMarkersCheck"><span>Marker recovery</span></label></div>
                                 <div class="config-item"><label for="minMarkerPerimeterRate" title="Minimum marker perimeter as a fraction of the longest image dimension (OpenCV default: 0.03). Lower values admit smaller markers and more candidates.">Minimum marker size</label><input type="number" id="minMarkerPerimeterRate" value="0.03" min="0.005" max="4" step="0.005"></div>
-                                <div class="config-item"><label for="markerRefinement" title="Refinement of the ArUco marker corners (default Subpixel, as before this setting existed). ChArUco corners always get subpixel refinement; the marker corners only seed their interpolation.">Marker corner refinement</label><select id="markerRefinement"><option value="none">None</option><option value="subpixel" selected>Subpixel</option></select></div>
+                                <div class="config-item"><label for="markerRefinement" title="Refinement of the ArUco marker corners (default Subpixel, as before this setting existed). ChArUco corners always get subpixel refinement; the marker corners only seed their interpolation. None measured slightly worse on every session tried.">Marker corner refinement</label><select id="markerRefinement"><option value="none">None</option><option value="subpixel" selected>Subpixel</option></select></div>
                                 <div class="config-item"><label for="adaptiveThreshWinSizeMax" title="Largest adaptive threshold window (OpenCV default: 23 px). Increase for large, nearby markers; larger ranges take longer to search.">Max threshold window (px)</label><input type="number" id="adaptiveThreshWinSizeMax" value="23" min="3" step="10"></div>
                             </div>
                         </details>
