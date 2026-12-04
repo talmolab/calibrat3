@@ -39,7 +39,9 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    detectors cached per board config) and closed there. Per-view in-flight cap is
    2. Thumbnails (160 px JPEG Blobs, view 0) are produced by the worker from the
    frame it already has — never re-decoded. The pool uses most cores
-   (`min(12, hardwareConcurrency - 2)` workers). "Fast marker search" (opt-in)
+   (Auto: `min(12, hardwareConcurrency - 2)` workers; the top bar's Detect / Calib fields set
+   a count, empty = Auto, and are locked while their pool is busy — `ui/worker-controls.js`;
+   counts are not remembered across page loads). "Fast marker search" (opt-in)
    finds markers on a half-resolution image and refines corners at full
    resolution: ~2x faster on frames with a board, but small/far boards lose
    corners, so it is off by default.
