@@ -32,6 +32,7 @@ Read the documentation at https://talmolab.github.io/luc3d-docs/#camera-calibrat
   a pool of OpenCV.js web workers (detectors built once per board config). Frames
   are never drawn to the display during the run, back-pressure keeps memory flat,
   and progress is one throttled bar. Thousands of frames are fine; the UI stays live.
+  The top bar sets how many detection and calibration workers run (empty = Auto).
 - **Detection results without DOM bloat:** a canvas frame strip (one column per
   sampled frame) plus a virtualized, filterable table in a fixed-height scroller.
 - **Intrinsics** per camera in a calibration worker with progress, selectable

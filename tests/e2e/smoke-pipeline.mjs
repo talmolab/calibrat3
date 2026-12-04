@@ -179,7 +179,7 @@ try {
 
     // --- both top-bar controls resize idle pools and show resolved Auto counts
     const detectedBeforeResize = await page.evaluate(() => window.__calibrat3.controllers.pool.stats.detections);
-    for (const [id, key, counts] of [['detectionWorkers', 'pool', [24, 0]], ['calibrationWorkers', 'calib', [6, 0]]]) {
+    for (const [id, key, counts] of [['detectionWorkers', 'pool', [3, 0]], ['calibrationWorkers', 'calib', [3, 0]]]) {
         for (const count of counts) {
             await page.fill(`#${id}`, String(count));
             await page.dispatchEvent(`#${id}`, 'change');

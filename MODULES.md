@@ -163,6 +163,7 @@ Imports: app-state, loading/video, log-panel, stages, overlays, events.
 `startWorkers`, `setDetectionWorkersBusy`, `waitForDetectionWorkers` — top-bar
 Auto/manual worker counts, initialization, idle resizing, status and busy locks.
 Imports: app-state, stages, log-panel, loading/detect-pool, loading/calib-client.
+Manual counts are not remembered across page loads.
 
 ### ui/overlays.js
 `drawAllOverlays(frame)` — detections (green), intrinsic reprojection (red X, via
@@ -253,7 +254,7 @@ board configured), in each of a list of dictionaries until one finds enough, wit
 marker's 4 corners (board identification); takes `image` or `gray` too.
 
 ### loading/detect-pool.js
-`DetectorPool({size, log})` — `init`, `configure(board)`, `detect({frame, view, image | gray,
+`DetectorPool({size, log})` — `init`, `resize(n)` (idle only; 0 = Auto, `autoSize`), `configure(board)`, `detect({frame, view, image | gray,
 width, height, wantThumb})` → Promise, `markers({frame, view, image | gray, width, height,
 dictNames, enough})` → Promise (no configure needed), least-loaded dispatch, `stats`, `terminate`.
 
