@@ -108,3 +108,25 @@ export function stridedFrames(totalFrames, targetSamples) {
     for (let f = 0; f < totalFrames; f += stride) frames.push(f);
     return { frames, stride };
 }
+
+/**
+ * Parse a frame list: 0-based frame numbers and inclusive ranges, separated by commas
+ * and/or whitespace (so a file with one number or range per line works too), e.g.
+ * "0-99, 150 200-210". Returns the frames sorted ascending, without duplicates.
+ * Throws an Error naming the first bad token.
+ * @param {string} text
+ * @returns {number[]}
+ */
+export function parseFrameList(text) {
+    const out = new Set();
+    for (const tok of String(text).split(/[\s,]+/)) {
+        if (!tok) continue;
+        const m = /^(\d+)(?:-(\d+))?$/.exec(tok);
+        if (!m) throw new Error(`bad frame or range "${tok}" (expected N or A-B, 0-based)`);
+        const a = Number(m[1]), b = m[2] === undefined ? a : Number(m[2]);
+        if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b)) throw new Error(`frame number too large in "${tok}"`);
+        if (b < a) throw new Error(`range "${tok}" runs backwards`);
+        for (let f = a; f <= b; f++) out.add(f);
+    }
+    return [...out].sort((x, y) => x - y);
+}

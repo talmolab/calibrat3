@@ -100,11 +100,19 @@ Chromium on Linux has no HEVC). It takes the same session folder and writes the 
 node cli/calibrate.mjs <session-folder> --out calibration.toml [--target 600]
 node cli/calibrate.mjs <session-folder> --out calibration.toml --all-frames \
     --session-out session.calibrat3.json --report report.json
+node cli/calibrate.mjs <session-folder> --out calibration.toml --frames 0-1499,3000-4499   # part of the take, no cut copy
 node cli/calibrate.mjs <session-folder> --out calibration.toml --report report.json --board CCT300200C
 node cli/calibrate.mjs <session-folder> --out calibration.toml --report report.json --board auto --square 20
 node cli/calibrate.mjs --list-boards   # the calib.io presets: ids, SKUs, sizes
 node cli/calibrate.mjs --help          # every option (board, intrinsics, SBA, threads)
 ```
+
+**Frames.** By default the CLI samples `--target` frames (100), evenly strided over the video;
+`--all-frames` takes every frame. `--frames LIST` takes exactly the frames listed: 0-based
+numbers and inclusive ranges (`0-99,150,200-210`), or `@FILE` with them (commas or whitespace,
+one per line works). It replaces `--target`/`--all-frames`, and calibrates a part of a take from
+the original videos, where an app session would need a cut copy. A frame past the end of the
+video is a usage error (exit 2).
 
 **Board.** Without `--board`, the board comes from the session's `board.toml` (the file the
 app reads and its Export writes), read as the app reads it: `preset = "<id or SKU>"` fills the

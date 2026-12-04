@@ -67,8 +67,9 @@ Imports: none.
 neighbour first); `pairFrames`, `edgeKey`, `pathToRoot`. Imports: none.
 
 ### calib/frame-selection.js
-`stridedFrames(total, target)`; `selectFramesForCoverage(samples, imageSize, {maxFrames, grid})`
-greedy grid-coverage subset; `coverageFraction`. Imports: none.
+`stridedFrames(total, target)`; `parseFrameList(text)` (the CLI's `--frames`: 0-based numbers and
+inclusive ranges → sorted, unique; throws on a bad token); `selectFramesForCoverage(samples,
+imageSize, {maxFrames, grid})` greedy grid-coverage subset; `coverageFraction`. Imports: none.
 
 ### calib/intrinsics.js  (needs `cv`)
 `calibrateIntrinsics(cv, samples, imageSize, board, flags)` wraps
@@ -294,7 +295,7 @@ SBA + reprojection metadata (flat arrays). Imports: calib/board.
 ### cli/calibrate.mjs
 `node cli/calibrate.mjs <session-folder> --out calibration.toml [...]` — the app's pipeline
 without a browser: scan the folder (`buildSession`), probe each video, stride the frames
-(`stridedFrames`), batch detection (DetectorPool, gray frames from ffmpeg), intrinsics /
+(`stridedFrames`) or take the `--frames` list (`parseFrameList`, `@FILE` read by `frameListArg`), batch detection (DetectorPool, gray frames from ffmpeg), intrinsics /
 extrinsics / reprojection (CalibWorker requests), `refineCalibration`, then
 `calibrationTomlFromResults`; optional `--session-out` (`serializeSession`) and `--report`
 (JSON, also written when the run fails: `ok`, `exitCode`, `error`, `board` — which board and how

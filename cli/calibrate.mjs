@@ -18,7 +18,7 @@
  * are the app's: frame N is the N-th picture in presentation order.
  */
 import { parseArgs } from 'node:util';
-import { readdir, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { openAsBlob, existsSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,7 +32,7 @@ import { DetectionStore } from '../calib/detection-store.js';
 import { normalizeBoard, DEFAULT_BOARD, legacyPatternDiffers, numCorners, DICT_NAMES } from '../calib/board.js';
 import { CALIBIO_PRESETS, presetById, presetBoard, presetForBoard } from '../calib/board-presets.js';
 import { identifyCalibioBoard, AUTO_SEARCH, sizeAmbiguityText } from '../calib/board-identify.js';
-import { stridedFrames } from '../calib/frame-selection.js';
+import { stridedFrames, parseFrameList } from '../calib/frame-selection.js';
 import { distortionFlags, intrinsicsSamples } from '../calib/intrinsics.js';
 import { boardMotionScores, framesAboveMotion, motionSummary } from '../calib/motion.js';
 import { refineCalibration, sbaResultRecord, reevaluatePerFrame, DEFAULT_REFINE_OPTIONS, fmtMs } from '../calib/refine.js';
@@ -76,6 +76,11 @@ Board (the session's board.toml, as in the app, unless --board is given):
 Sampling and detection (stage 2):
   --target N                  frames to sample, evenly strided over the video (default 100)
   --all-frames                detect on every frame
+  --frames LIST               detect on exactly these frames: 0-based numbers and inclusive
+                              ranges, e.g. 0-99,150,200-210; or @FILE, a file of them
+                              (commas or whitespace, one per line works). Instead of
+                              --target / --all-frames. Use it to calibrate a part of a video
+                              without cutting a copy
   --fast-markers              search markers at half resolution on frames >= 1400 px (off)
 
 Intrinsics (stage 3):
@@ -118,7 +123,7 @@ Exit status: 0 calibrated; 1 failed; 2 bad arguments; 3 the board could not be s
 
 const OPTIONS = {
     out: { type: 'string', short: 'o' }, 'session-out': { type: 'string' }, report: { type: 'string' },
-    target: { type: 'string' }, 'all-frames': { type: 'boolean' }, 'fast-markers': { type: 'boolean' },
+    target: { type: 'string' }, 'all-frames': { type: 'boolean' }, frames: { type: 'string' }, 'fast-markers': { type: 'boolean' },
     'board-x': { type: 'string' }, 'board-y': { type: 'string' }, square: { type: 'string' }, marker: { type: 'string' },
     dict: { type: 'string' }, 'board-pattern': { type: 'string' }, board: { type: 'string' }, 'list-boards': { type: 'boolean' },
     'min-corners': { type: 'string' }, 'max-calib-frames': { type: 'string' }, 'dist-model': { type: 'string' },
@@ -147,6 +152,20 @@ function log(msg, level = 'info') {
 }
 
 // ---- arguments ------------------------------------------------------------------
+
+/** --frames: a list (parseFrameList) or @FILE holding one. undefined when not given. */
+async function frameListArg(v) {
+    if (v === undefined) return undefined;
+    let text = v;
+    if (v.startsWith('@')) {
+        try { text = await readFile(v.slice(1), 'utf8'); }
+        catch (e) { throw new UsageError(`--frames ${v}: cannot read the file (${e.code || e.message})`); }
+    }
+    let list;
+    try { list = parseFrameList(text); } catch (e) { throw new UsageError(`--frames: ${e.message}`); }
+    if (!list.length) throw new UsageError('--frames lists no frames');
+    return list;
+}
 
 function intArg(v, name, def, min = 0) {
     if (v === undefined) return def;
@@ -212,11 +231,13 @@ async function main(argv) {
     const root = parsed.positionals[0];
     if (!existsSync(root) || !statSync(root).isDirectory()) throw new UsageError(`not a folder: ${root}`);
 
+    if (a.frames !== undefined && (a.target !== undefined || a['all-frames'])) throw new UsageError('--frames replaces --target and --all-frames: give only one of them');
     const cpus = availableCpus();
     const ffmpeg = a.ffmpeg || 'ffmpeg';
     const opts = {
         target: intArg(a.target, 'target', 100, 1),
         allFrames: !!a['all-frames'],
+        frames: await frameListArg(a.frames),
         fastMarkers: !!a['fast-markers'],
         minCorners: intArg(a['min-corners'], 'min-corners', 6, 4),
         maxCalibFrames: intArg(a['max-calib-frames'], 'max-calib-frames', 50, 0),
@@ -287,7 +308,12 @@ async function calibrate({ a, root, cpus, ffmpeg, opts, refine, patternArg, boar
     let board = spec.board;           // null while Auto has to identify it
     const pattern = spec.pattern;
 
-    const { frames, stride } = opts.allFrames ? { frames: Array.from({ length: totalFrames }, (_, i) => i), stride: 1 } : stridedFrames(totalFrames, opts.target);
+    if (opts.frames) {
+        const past = opts.frames.filter(f => f >= totalFrames);
+        if (past.length) throw new UsageError(`--frames lists ${past.length} frame(s) past the end (the video has ${totalFrames}, numbered 0-${totalFrames - 1}; first: ${past[0]})`);
+    }
+    const { frames, stride } = opts.frames ? { frames: opts.frames, stride: null }
+        : opts.allFrames ? { frames: Array.from({ length: totalFrames }, (_, i) => i), stride: 1 } : stridedFrames(totalFrames, opts.target);
     const nViews = views.length;
     const names = views.map(v => v.name);
     Object.assign(live, { names, frames, minCorners: opts.minCorners });
@@ -316,7 +342,7 @@ async function calibrate({ a, root, cpus, ffmpeg, opts, refine, patternArg, boar
         // The app caps each view at 2 frames in flight; with few cameras and many threads that
         // leaves threads idle, so allow enough to keep every thread busy (results do not depend on it).
         const maxInflight = Math.max(2, Math.ceil(workers / nViews) + 1);
-        log(`Batch detection: ${frames.length} frames (stride ${stride}${opts.allFrames ? ', every frame' : `, target ${opts.target}`}) × ${nViews} views = ${totalJobs} detections, ${workers} detect thread(s), ffmpeg ${ffThreads || 'auto'} thread(s) per video`);
+        log(`Batch detection: ${frames.length} frames (${opts.frames ? 'listed with --frames' : `stride ${stride}${opts.allFrames ? ', every frame' : `, target ${opts.target}`}`}) × ${nViews} views = ${totalJobs} detections, ${workers} detect thread(s), ffmpeg ${ffThreads || 'auto'} thread(s) per video`);
         const tDet = performance.now();
         let done = 0, failed = 0, lastReport = performance.now();
         const decoded = new Array(nViews).fill(0);

@@ -1,5 +1,5 @@
 import { test, run, assert } from './harness.mjs';
-import { selectFramesForCoverage, coverageFraction, stridedFrames } from '../calib/frame-selection.js';
+import { selectFramesForCoverage, coverageFraction, stridedFrames, parseFrameList } from '../calib/frame-selection.js';
 
 const size = { width: 800, height: 600 };
 // A board detection as a 5x5 cluster of corners around (cx, cy)
@@ -13,6 +13,21 @@ test('stridedFrames', () => {
     assert.deepEqual(stridedFrames(10, 5), { frames: [0, 2, 4, 6, 8], stride: 2 });
     assert.deepEqual(stridedFrames(10, 100).frames.length, 10);
     assert.equal(stridedFrames(1000, 50).stride, 20);
+});
+
+test('parseFrameList: numbers and inclusive ranges, sorted, no duplicates', () => {
+    assert.deepEqual(parseFrameList('0-3,10'), [0, 1, 2, 3, 10]);
+    assert.deepEqual(parseFrameList(' 7 , 5-6\n 2\n\n6 '), [2, 5, 6, 7]);
+    assert.deepEqual(parseFrameList('4-4'), [4]);
+    assert.deepEqual(parseFrameList(''), []);
+});
+
+test('parseFrameList: rejects what is not a 0-based frame or range', () => {
+    for (const bad of ['5-2', '-1', '1.5', 'a', '3-', '1--2']) {
+        let threw = false;
+        try { parseFrameList(bad); } catch (_) { threw = true; }
+        assert.ok(threw, bad);
+    }
 });
 
 test('returns all frames when under the cap', () => {
