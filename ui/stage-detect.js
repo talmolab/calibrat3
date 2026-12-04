@@ -369,8 +369,9 @@ export async function runBatchDetection() {
     catch (e) { showError(`Board pattern probe failed: ${e.message}`); return; }
     const { frames, stride } = plannedFrames();
     const nViews = state.views.length;
-    // Keep the pool fed while bounding outstanding detections per camera.
-    const maxInflightPerView = Math.max(1, Math.ceil(pool.size / nViews));
+    // Enough per view for every worker to have a frame, and never fewer than 2 (as before): with
+    // few cameras and many workers, 2 per view left workers idle.
+    const maxInflightPerView = Math.max(2, Math.ceil(pool.size / nViews));
     const totalJobs = frames.length * nViews;
 
     state.detectionRunning = true;
@@ -384,7 +385,7 @@ export async function runBatchDetection() {
     setStageStatus('stage2', 'Detecting…', 'active');
     progress.show(`0 / ${totalJobs}`);
     $('detectionResults').style.display = 'none';
-    log(`Batch detection: ${frames.length} frames (stride ${stride}) × ${nViews} views = ${totalJobs} detections, board ${board.boardX}x${board.boardY} ${board.dictName}, ${pool.size} worker(s)`);
+    log(`Batch detection: ${frames.length} frames (stride ${stride}) × ${nViews} views = ${totalJobs} detections, board ${board.boardX}x${board.boardY} ${board.dictName}, ${pool.size} worker(s), up to ${maxInflightPerView} frames in flight per view`);
 
     const store = new DetectionStore(viewNames());
     state.detections = store;
