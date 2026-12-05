@@ -138,7 +138,7 @@ defaults); `fmtMs`. Imports: sba, geometry.
 `initApp()` — wires log panel, stages, video panel, loaders (sample / folder / saved
 session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`.
 Imports: ui/app-state, ui/log-panel, ui/stages, ui/video-panel, ui/stage-*, ui/events,
-loading/detect-pool, loading/calib-client, loading/folder-loader, import-export/session-save.
+ui/worker-controls, loading/folder-loader, import-export/session-save.
 
 ---
 
@@ -169,6 +169,12 @@ Ring-buffer log with rAF-batched DOM flush. `initLogPanel`, `log(msg, level)`,
 handle), `loadSession(sessionDesc)` (opens decoders in parallel, builds canvases,
 emits `session-loaded`), `updateFrameInfo`, `registerKeyHandler`.
 Imports: app-state, loading/video, log-panel, stages, overlays, events.
+
+### ui/worker-controls.js
+`startWorkers`, `setDetectionWorkersBusy`, `waitForDetectionWorkers` — top-bar
+Auto/manual worker counts, initialization, idle resizing, status and busy locks.
+Imports: app-state, stages, log-panel, loading/detect-pool, loading/calib-client.
+Manual counts are not remembered across page loads.
 
 ### ui/overlays.js
 `drawAllOverlays(frame)` — detections (green), intrinsic reprojection (red X, via
@@ -205,7 +211,7 @@ calib/board-identify's `AUTO_SEARCH` and `sizeAmbiguityText`, cached per session
 progress, summary log), `renderResults` (strip + virtual table + filters), `stepSampled`.
 Imports: app-state, calib/detection-store, calib/board, calib/board-presets,
 calib/board-identify, calib/frame-selection, calib/detection-options, log-panel, stages, frame-strip, virtual-table,
-events, video-panel.
+events, video-panel, worker-controls.
 
 ### ui/stage-intrinsics.js
 `setupIntrinsicsStage`, `computeIntrinsics` (per-camera worker requests with progress),
@@ -262,7 +268,7 @@ marker's 4 corners (board identification); takes `image` or `gray` too.
 
 ### loading/detect-pool.js
 `DetectorPool({size, log})` — `init`, `configure(board, options)` (options checked by
-calib/detection-options), `detect({frame, view, image | gray,
+calib/detection-options), `resize(n)` (idle only; 0 = Auto, `autoSize`), `detect({frame, view, image | gray,
 width, height, wantThumb})` → Promise, `markers({frame, view, image | gray, width, height,
 dictNames, enough})` → Promise (no configure needed), least-loaded dispatch, `stats`, `terminate`.
 
@@ -272,8 +278,8 @@ Requests: `intrinsics`, `extrinsics`, `reprojection`, `sba`, `ping`; replies `pr
 / `result` / `error` / `log`.
 
 ### loading/calib-client.js
-`CalibWorker({log, size})` — a small pool (default `min(4, cores-2)`) so per-camera
-intrinsics run in parallel; `init`, `request(type, payload, {onProgress})`, `terminate`.
+`CalibWorker({log, size, onBusyChange})` — a small pool (default `min(4, cores-2)`) so per-camera
+intrinsics run in parallel; `init`, `resize` (0 = Auto), `request(type, payload, {onProgress})`, `terminate`.
 
 ### loading/folder-loader.js
 `buildSession(entries)` (flat / nested layouts, board.toml discovery),
@@ -374,7 +380,7 @@ with `--session-out` / `--report` next to the TOML.
 
 ## scripts/
 - `compare-detections.mjs` — does a change move what the detector finds? Runs `cli/calibrate.mjs`
-  on each session from a git ref (default `main`, exported with `git archive`) and from the working
+  on each session from a git ref (default `origin/main` if it exists, else `main`; exported with `git archive`) and from the working
   tree, then compares corner ids and positions (`ms` ignored; frame-views differing, corners only
   on one side, corners moved and the largest shift) and calibration.toml without comments. Options
   after `--` go to both runs. Exit 0 identical, 1 differs, 2 a run failed. Exports

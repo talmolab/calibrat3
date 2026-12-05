@@ -3,7 +3,8 @@
  * compare-detections.mjs — does a change to the detector change what it detects?
  *
  * Runs the command line (cli/calibrate.mjs) on each session twice: once from a git ref
- * (default `main`, exported with `git archive`, so the checkout is not touched) and once from
+ * (default `origin/main` when it exists, else `main`; fetch first, a local `main` is often
+ * stale; exported with `git archive`, so the checkout is not touched) and once from
  * this working tree, uncommitted changes included. Then compares the two runs' detections
  * (corner ids and positions; the per-detection run time `ms` is ignored) and their
  * calibration.toml (comment lines ignored).
@@ -31,7 +32,7 @@ function parseArgs(argv) {
     const dash = argv.indexOf('--');
     const own = dash < 0 ? argv : argv.slice(0, dash);
     const cliArgs = dash < 0 ? [] : argv.slice(dash + 1);
-    let ref = 'main', keep = null;
+    let ref = null, keep = null;
     const sessions = [];
     for (let i = 0; i < own.length; i++) {
         const x = own[i];
@@ -41,7 +42,7 @@ function parseArgs(argv) {
         else if (x.startsWith('-')) usage(`unknown option ${x} (calibrate.mjs options go after --)`);
         else sessions.push(resolve(x));
     }
-    if (!ref || keep === undefined) usage('--ref and --keep take a value');
+    if (ref === undefined || keep === undefined) usage('--ref and --keep take a value');
     if (!sessions.length) usage('give at least one session folder');
     for (const s of sessions) if (!existsSync(s)) usage(`no such session folder: ${s}`);
     return { ref, keep, sessions, cliArgs };
@@ -116,7 +117,10 @@ export function compareDetections(a, b) {
 const tomlBody = (t) => t.split('\n').filter(l => !l.startsWith('#')).join('\n');
 
 function main() {
-    const { ref, keep, sessions, cliArgs } = parseArgs(process.argv.slice(2));
+    const args = parseArgs(process.argv.slice(2));
+    const { keep, sessions, cliArgs } = args;
+    // A local main is often behind the remote's: compare with what main is now.
+    const ref = args.ref ?? (spawnSync('git', ['-C', ROOT, 'rev-parse', '--verify', '--quiet', 'origin/main^{commit}']).status === 0 ? 'origin/main' : 'main');
     const refId = git('rev-parse', '--short', `${ref}^{commit}`);
     const dirty = git('status', '--porcelain', '--untracked-files=no') !== '';
     const head = `working tree (${git('rev-parse', '--short', 'HEAD')}${dirty ? ' + uncommitted changes' : ''})`;

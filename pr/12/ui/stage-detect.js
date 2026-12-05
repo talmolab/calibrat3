@@ -21,8 +21,8 @@ import { FrameStrip, viridisLike } from './frame-strip.js';
 import { VirtualTable } from './virtual-table.js';
 import { emit, on } from './events.js';
 import { registerKeyHandler } from './video-panel.js';
+import { setDetectionWorkersBusy, waitForDetectionWorkers } from './worker-controls.js';
 
-const MAX_INFLIGHT_PER_VIEW = 2;   // frames handed to the pool but not yet returned, per view
 const THUMB_WIDTH = 160;
 const BOARD_FIELDS = ['boardX', 'boardY', 'squareLength', 'markerLength', 'arucoDict', 'boardPattern'];
 // Auto (calib.io): dictionaries searched, in order (stop at the first with AUTO_ENOUGH markers), and
@@ -36,6 +36,7 @@ let urlPreset = null;          // ?board= in the page URL: wins over a board.tom
 let autoObservations = null;   // Auto's marker detections so far (cleared when a session opens)
 
 let strip = null, table = null, progress = null;
+let detectionBusy = false;   // also guard preview / worker startup before a batch is marked running
 
 export function setupDetectStage() {
     progress = new Progress('detectionProgress');
@@ -317,7 +318,6 @@ function updateSamplingInfo() {
     const { frames, stride } = plannedFrames();
     $('computedStride').textContent = String(stride);
     $('framesToProcess').textContent = `${frames.length} × ${state.views.length} views`;
-    $('poolInfo').textContent = controllers.pool ? `${controllers.pool.size}` : '–';
 }
 
 function plannedFrames() {
@@ -339,7 +339,7 @@ export function getDetectionOptions() {
     });
 }
 
-/** Fill the panel (a restored session's settings; null = defaults). Opens Advanced when one of its settings is not the default. */
+/** Fill the panel from a restored session's settings (null: none recorded, the panel is left as it is). Opens Advanced when one of its settings is not the default. */
 export function setDetectionForm(options) {
     // A session saved before detection settings were recorded has none: its
     // detections may have used other settings, so leave the panel as it is.
@@ -358,13 +358,16 @@ export function setDetectionForm(options) {
 // ---- single frame --------------------------------------------------------------
 
 export async function detectCurrentFrame() {
-    if (!state.views.length || state.detectionRunning) return;
+    if (!state.views.length || state.detectionRunning || detectionBusy) return;
+    detectionBusy = true;
+    setDetectionWorkersBusy(true);
     const pool = controllers.pool;
     const frame = state.currentFrame;
     const t0 = performance.now();
     try {
         $('detectCurrentResult').textContent = 'detecting…';
         const options = getDetectionOptions();
+        await waitForDetectionWorkers();
         await resolvePreset();
         const board = await resolvePattern(getBoardFromForm(), options);
         state.board = board;
@@ -384,25 +387,46 @@ export async function detectCurrentFrame() {
     } catch (e) {
         showError(`Detection failed: ${e.message}`);
         $('detectCurrentResult').textContent = e.message;
+    } finally {
+        detectionBusy = false;
+        setDetectionWorkersBusy(false);
     }
 }
 
 // ---- batch --------------------------------------------------------------------
 
 export async function runBatchDetection() {
-    if (!state.views.length || state.detectionRunning) return;
+    if (!state.views.length || state.detectionRunning || detectionBusy) return;
+    detectionBusy = true;
+    setDetectionWorkersBusy(true);
     const pool = controllers.pool;
     const vc = controllers.video;
     if (state.isPlaying) vc.stopPlayback();
     let board, options;
     try {
         options = getDetectionOptions();
+        await waitForDetectionWorkers();
         await resolvePreset();
-    } catch (e) { showError(e.message); return; }
-    try { board = await resolvePattern(getBoardFromForm(), options); state.board = board; }
-    catch (e) { showError(`Board pattern probe failed: ${e.message}`); return; }
+    } catch (e) {
+        showError(e.message);
+        setDetectionWorkersBusy(false);
+        detectionBusy = false;
+        return;
+    }
+    try {
+        board = await resolvePattern(getBoardFromForm(), options);
+        state.board = board;
+    } catch (e) {
+        showError(`Board pattern probe failed: ${e.message}`);
+        setDetectionWorkersBusy(false);
+        return;
+    }
+    finally { detectionBusy = false; }
     const { frames, stride } = plannedFrames();
     const nViews = state.views.length;
+    // Enough per view for every worker to have a frame, and never fewer than 2 (as before): with
+    // few cameras and many workers, 2 per view left workers idle.
+    const maxInflightPerView = Math.max(2, Math.ceil(pool.size / nViews));
     const totalJobs = frames.length * nViews;
 
     state.detectionRunning = true;
@@ -416,7 +440,7 @@ export async function runBatchDetection() {
     setStageStatus('stage2', 'Detecting…', 'active');
     progress.show(`0 / ${totalJobs}`);
     $('detectionResults').style.display = 'none';
-    log(`Batch detection: ${frames.length} frames (stride ${stride}) × ${nViews} views = ${totalJobs} detections, board ${board.boardX}x${board.boardY} ${board.dictName}, detector ${describeDetectionOptions(options)}, ${pool.size} worker(s)`);
+    log(`Batch detection: ${frames.length} frames (stride ${stride}) × ${nViews} views = ${totalJobs} detections, board ${board.boardX}x${board.boardY} ${board.dictName}, detector ${describeDetectionOptions(options)}, ${pool.size} worker(s), up to ${maxInflightPerView} frames in flight per view`);
     state.detectionOptions = options;
 
     const store = new DetectionStore(viewNames());
@@ -452,8 +476,8 @@ export async function runBatchDetection() {
             const decodedBefore = decoder.stats.decoded;
             try {
                 for await (const { frame, videoFrame } of decoder.iterateFrames(frames, { maxPending: 2, signal: abort.signal })) {
+                    while (inflight.size >= maxInflightPerView && !abort.signal.aborted) await Promise.race(inflight);
                     if (abort.signal.aborted) { videoFrame.close(); break; }
-                    while (inflight.size >= MAX_INFLIGHT_PER_VIEW) await Promise.race(inflight);
                     let p;
                     try {
                         p = pool.detect({ frame, view: v, image: videoFrame, width: view.info.width, height: view.info.height, wantThumb: v === 0, thumbWidth: THUMB_WIDTH });
@@ -505,6 +529,7 @@ export async function runBatchDetection() {
     } finally {
         state.detectionRunning = false;
         state.detectionAbort = null;
+        setDetectionWorkersBusy(false);
         $('cancelDetectionBtn').style.display = 'none';
         setEnabled('runDetectionBtn', true);
         setEnabled('detectCurrentBtn', true);

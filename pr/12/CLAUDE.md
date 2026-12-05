@@ -37,9 +37,13 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    wanted frames await the consumer, so memory is bounded. `VideoFrame`s are
    TRANSFERRED to `detect-worker.js` (OpenCV.js in the worker; dictionary/board/
    detectors cached per board config and detector settings) and closed there. Per-view in-flight cap is
-   2. Thumbnails (160 px JPEG Blobs, view 0) are produced by the worker from the
-   frame it already has — never re-decoded. The pool uses most cores
-   (`min(12, hardwareConcurrency - 2)` workers). "Fast marker search" (opt-in)
+   `max(2, ceil(pool.size / nViews))`: 2 as before when there are enough cameras to fill
+   the pool, more with few cameras and many workers so none sits idle. Decoder buffering
+   stays at two pending frames per view. Thumbnails (160 px JPEG Blobs, view 0) are produced by the
+   worker from the frame it already has — never re-decoded. The pool uses most cores
+   (Auto: `min(12, hardwareConcurrency - 2)` workers; the top bar's Detect / Calib fields set
+   a count, empty = Auto, and are locked while their pool is busy — `ui/worker-controls.js`;
+   counts are not remembered across page loads). "Fast marker search" (opt-in)
    finds markers on a half-resolution image and refines corners at full
    resolution: ~2x faster on frames with a board, but small/far boards lose
    corners, so it is off by default.
@@ -48,8 +52,8 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    `--max-threshold-window`). `DETECTION_DEFAULTS` are OpenCV's defaults plus subpixel marker
    corners — exactly the detector before the settings existed (checked: identical detections
    on the sample and real sessions); keep it that way unless a change is measured.
-   `node scripts/compare-detections.mjs [--ref main] <session>... [-- <CLI options>]` is that
-   check: it runs the CLI from `main` (git archive) and from the working tree and compares
+   `node scripts/compare-detections.mjs [--ref REF] <session>... [-- <CLI options>]` is that
+   check: it runs the CLI from `origin/main` (git archive; fetch first) or REF and from the working tree and compares
    corner ids and positions (per-detection `ms` ignored) and the calibration.toml. Every value
    is checked in one place (`normalizeDetectionOptions`; OpenCV asserts on a zero minimum
    marker size). The settings of a batch run are stored in `state.detectionOptions`, saved with
@@ -126,7 +130,7 @@ reprojection error (`cli-parity.mjs`: sample 0.112 / 0.112 px, 4-cam × 400-fram
 within 0.5 mm of the H.264 originals and ~2 mm of ground truth, as the app does.
 
 **Differences from the app, by design:** the CLI keeps up to `ceil(threads / views) + 1` frames
-in flight per view (the app: 2) so every thread is busy — results do not depend on it; the
+in flight per view (the app: `max(2, ceil(workers / views))`) so every thread is busy — results do not depend on it; the
 `auto` board pattern (even-row boards without a board.toml `legacy_pattern`) is probed on 5
 frames spread over each video instead of the frame on screen; no default board (the app's form
 starts on 8 x 11 DICT_4X4_1000): without a board.toml the CLI stops unless all five board flags
