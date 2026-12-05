@@ -341,7 +341,10 @@ export function getDetectionOptions() {
 
 /** Fill the panel (a restored session's settings; null = defaults). Opens Advanced when one of its settings is not the default. */
 export function setDetectionForm(options) {
-    const o = normalizeDetectionOptions(options || {});
+    // A session saved before detection settings were recorded has none: its
+    // detections may have used other settings, so leave the panel as it is.
+    if (!options) return;
+    const o = normalizeDetectionOptions(options);
     $('fastDetectCheck').checked = o.fastMarkers;
     $('minMarkers').value = String(o.minMarkers);
     $('recoverMarkersCheck').checked = o.recoverMarkers;
