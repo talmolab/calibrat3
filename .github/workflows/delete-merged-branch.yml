@@ -1,0 +1,44 @@
+name: Delete merged branch
+
+# What the repository setting "Automatically delete head branches" would do, for a repository
+# where it is off: when a pull request from a branch of this repository is merged, delete that
+# branch. Pull requests from forks, unmerged (closed) ones, the default branch, gh-pages, and a
+# branch that another open pull request still targets are left alone (deleting a base branch
+# would close those pull requests; the setting retargets them, a plain delete cannot).
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  delete:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete the head branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$BRANCH" = "$DEFAULT_BRANCH" ] || [ "$BRANCH" = "gh-pages" ]; then
+            echo "Not deleting $BRANCH"; exit 0
+          fi
+          targets=$(gh pr list --repo "$REPO" --state open --base "$BRANCH" --json number --jq '[.[].number | "#\(.)"] | join(" ")')
+          if [ -n "$targets" ]; then
+            echo "Not deleting $BRANCH: open pull request(s) $targets target it"; exit 0
+          fi
+          if gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" --silent; then
+            echo "Deleted $BRANCH"
+          elif ! gh api "repos/$REPO/git/ref/heads/$BRANCH" --silent 2>/dev/null; then
+            echo "$BRANCH is already gone"
+          else
+            echo "Could not delete $BRANCH"; exit 1
+          fi

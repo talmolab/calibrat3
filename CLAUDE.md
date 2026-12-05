@@ -350,6 +350,9 @@ with intrinsics/translations matching to ~1 mm.
 (JamesIves action, `folder: .`, `clean-exclude: pr/`); `pr-preview.yml` deploys each
 PR under `pr/<n>/` and posts a sticky comment. Repo settings required: Pages source =
 `gh-pages` / root; Actions workflow permissions = read and write. `.nojekyll` is present.
+`delete-merged-branch.yml` deletes a merged PR's branch (this repository's branches only; never
+the default branch, `gh-pages`, or a branch an open PR targets), standing in for the
+"Automatically delete head branches" setting, which is off here.
 
 ## Gotchas
 
