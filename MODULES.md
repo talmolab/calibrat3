@@ -305,7 +305,8 @@ SBA + reprojection metadata (flat arrays). Imports: calib/board.
 `saveText(filename, content, {type, startIn})` (save dialog opened in the `startIn`
 folder via the File System Access API, else a download), `downloadText`,
 `SESSION_FORMAT_VERSION`. Saves `detectionOptions` (null in sessions saved before the
-detector settings existed = defaults). Imports: calib/detection-store.
+detector settings existed: unknown, so restoring one leaves the Detection settings panel as it
+is). Imports: calib/detection-store.
 
 ---
 
