@@ -373,6 +373,12 @@ with `--session-out` / `--report` next to the TOML.
   `e2e/README.md`.
 
 ## scripts/
+- `compare-detections.mjs` — does a change move what the detector finds? Runs `cli/calibrate.mjs`
+  on each session from a git ref (default `main`, exported with `git archive`) and from the working
+  tree, then compares corner ids and positions (`ms` ignored; frame-views differing, corners only
+  on one side, corners moved and the largest shift) and calibration.toml without comments. Options
+  after `--` go to both runs. Exit 0 identical, 1 differs, 2 a run failed. Exports
+  `compareDetections(a, b)` (two DetectionStore JSONs). Node ≥ 20 and ffmpeg, like the CLI.
 - `make_synthetic_session.py` — renders an N-camera, M-frame synthetic ChArUco session
   (anipose-style layout) with `calibration_gt.toml` ground truth for the stress test; any
   board (`--board-x/--board-y/--square/--marker/--dict-bits`), `--board-toml auto|none`.

@@ -47,7 +47,10 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    CLI's `--min-markers`, `--marker-recovery`, `--min-marker-size`, `--marker-refinement`,
    `--max-threshold-window`). `DETECTION_DEFAULTS` are OpenCV's defaults plus subpixel marker
    corners — exactly the detector before the settings existed (checked: identical detections
-   on the sample and real sessions); keep it that way unless a change is measured. Every value
+   on the sample and real sessions); keep it that way unless a change is measured.
+   `node scripts/compare-detections.mjs [--ref main] <session>... [-- <CLI options>]` is that
+   check: it runs the CLI from `main` (git archive) and from the working tree and compares
+   corner ids and positions (per-detection `ms` ignored) and the calibration.toml. Every value
    is checked in one place (`normalizeDetectionOptions`; OpenCV asserts on a zero minimum
    marker size). The settings of a batch run are stored in `state.detectionOptions`, saved with
    the session and in the CLI report. Auto board identification (`markers` requests) uses
@@ -315,6 +318,7 @@ node cli/calibrate.mjs sample_session --out /tmp/calibration.toml   # command li
 node tests/e2e/smoke-pipeline.mjs
 SESSION=/tmp/synthetic_session node tests/e2e/stress-synthetic.mjs   # after scripts/make_synthetic_session.py
 node tests/e2e/cli-parity.mjs   # CLI vs app on SESSION (default sample_session); starts its own server
+node scripts/compare-detections.mjs sample_session -- --target 300   # detections: main vs working tree
 ```
 
 `package.json` (`"type": "module"`) exists only so Node runs the `.js` ESM sources (and so the
