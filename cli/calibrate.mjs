@@ -33,6 +33,7 @@ import { normalizeBoard, DEFAULT_BOARD, legacyPatternDiffers, numCorners, DICT_N
 import { CALIBIO_PRESETS, presetById, presetBoard, presetForBoard } from '../calib/board-presets.js';
 import { identifyCalibioBoard, AUTO_SEARCH, sizeAmbiguityText } from '../calib/board-identify.js';
 import { stridedFrames, parseFrameList } from '../calib/frame-selection.js';
+import { normalizeDetectionOptions, describeDetectionOptions, MARKER_REFINEMENTS } from '../calib/detection-options.js';
 import { distortionFlags, intrinsicsSamples } from '../calib/intrinsics.js';
 import { boardMotionScores, framesAboveMotion, motionSummary } from '../calib/motion.js';
 import { refineCalibration, sbaResultRecord, reevaluatePerFrame, DEFAULT_REFINE_OPTIONS, fmtMs } from '../calib/refine.js';
@@ -83,6 +84,21 @@ Sampling and detection (stage 2):
                               without cutting a copy
   --fast-markers              search markers at half resolution on frames >= 1400 px (off)
 
+Detector settings (the app's Detection settings panel; the defaults are the detector as it was
+before these settings existed):
+  --min-markers N             1 | 2: detected markers next to a ChArUco corner needed to
+                              keep it (default 2, OpenCV's); 1 keeps corners at the board edge
+                              and next to a missed marker
+  --marker-recovery           re-read rejected marker candidates where the board predicts a
+                              marker (OpenCV refineDetectedMarkers; off). With DICT_4X4_1000,
+                              which has no error-correction bits, only exact reads are recovered
+  --min-marker-size R         smallest marker perimeter searched, as a fraction of the image's
+                              longest side, > 0 and <= 4 (default 0.03, OpenCV's)
+  --marker-refinement M       subpixel | none: ArUco marker corner refinement (default
+                              subpixel; ChArUco corners are always refined)
+  --max-threshold-window PX   largest adaptive-threshold window, px, integer >= 3 (default 23,
+                              OpenCV's; windows go 3, 13, 23, ...)
+
 Intrinsics (stage 3):
   --min-corners N             min corners per frame (default 6)
   --max-calib-frames N        frames per camera for calibrateCamera, 0 = all (default 50)
@@ -124,6 +140,8 @@ Exit status: 0 calibrated; 1 failed; 2 bad arguments; 3 the board could not be s
 const OPTIONS = {
     out: { type: 'string', short: 'o' }, 'session-out': { type: 'string' }, report: { type: 'string' },
     target: { type: 'string' }, 'all-frames': { type: 'boolean' }, frames: { type: 'string' }, 'fast-markers': { type: 'boolean' },
+    'min-markers': { type: 'string' }, 'marker-recovery': { type: 'boolean' }, 'min-marker-size': { type: 'string' },
+    'marker-refinement': { type: 'string' }, 'max-threshold-window': { type: 'string' },
     'board-x': { type: 'string' }, 'board-y': { type: 'string' }, square: { type: 'string' }, marker: { type: 'string' },
     dict: { type: 'string' }, 'board-pattern': { type: 'string' }, board: { type: 'string' }, 'list-boards': { type: 'boolean' },
     'min-corners': { type: 'string' }, 'max-calib-frames': { type: 'string' }, 'dist-model': { type: 'string' },
@@ -152,6 +170,26 @@ function log(msg, level = 'info') {
 }
 
 // ---- arguments ------------------------------------------------------------------
+
+/** The detector settings (calib/detection-options.js) from --fast-markers, --min-markers, ... */
+function detectionArgs(a) {
+    const given = (k) => a[k] !== undefined;
+    if (given('marker-refinement')) choiceArg(a['marker-refinement'], 'marker-refinement', undefined, MARKER_REFINEMENTS);
+    try {
+        return normalizeDetectionOptions({
+            fastMarkers: !!a['fast-markers'],
+            minMarkers: a['min-markers'],
+            recoverMarkers: !!a['marker-recovery'],
+            minMarkerPerimeterRate: a['min-marker-size'],
+            markerRefinement: a['marker-refinement'],
+            adaptiveThreshWinSizeMax: a['max-threshold-window'],
+        });
+    } catch (e) {
+        const flag = { 'Min adjacent markers': '--min-markers', 'Minimum marker size': '--min-marker-size', 'Max threshold window': '--max-threshold-window' };
+        const k = Object.keys(flag).find(x => e.message.startsWith(x));
+        throw new UsageError(k ? `${flag[k]}: ${e.message}` : e.message);
+    }
+}
 
 /** --frames: a list (parseFrameList) or @FILE holding one. undefined when not given. */
 async function frameListArg(v) {
@@ -239,6 +277,7 @@ async function main(argv) {
         allFrames: !!a['all-frames'],
         frames: await frameListArg(a.frames),
         fastMarkers: !!a['fast-markers'],
+        detection: detectionArgs(a),
         minCorners: intArg(a['min-corners'], 'min-corners', 6, 4),
         maxCalibFrames: intArg(a['max-calib-frames'], 'max-calib-frames', 50, 0),
         distModel: choiceArg(a['dist-model'], 'dist-model', 'k1', ['k1', 'k1k2', 'k1k2k3', 'full']),
@@ -328,8 +367,8 @@ async function calibrate({ a, root, cpus, ffmpeg, opts, refine, patternArg, boar
     try {
         await pool.init();
         if (spec.auto) board = await autoBoard(views, frames, pool, { ffmpeg, ...spec.auto, info: spec.info });
-        if (pattern === 'auto') board = await probePattern(board, views, pool, { ffmpeg, fastMarkers: opts.fastMarkers });
-        await pool.configure(board, { fastMarkers: opts.fastMarkers });
+        if (pattern === 'auto') board = await probePattern(board, views, pool, { ffmpeg, detection: opts.detection });
+        await pool.configure(board, opts.detection);
         live.board = board;
         const bp = settleBoardInfo(spec.info, board);
         log(`Board ${board.boardX}x${board.boardY} ${board.dictName}, square ${board.squareLength}, marker ${board.markerLength}${board.legacyPattern ? ', legacy (< 4.6) pattern' : ''}: ${numCorners(board)} corners` +
@@ -342,7 +381,7 @@ async function calibrate({ a, root, cpus, ffmpeg, opts, refine, patternArg, boar
         // The app caps each view at 2 frames in flight; with few cameras and many threads that
         // leaves threads idle, so allow enough to keep every thread busy (results do not depend on it).
         const maxInflight = Math.max(2, Math.ceil(workers / nViews) + 1);
-        log(`Batch detection: ${frames.length} frames (${opts.frames ? 'listed with --frames' : `stride ${stride}${opts.allFrames ? ', every frame' : `, target ${opts.target}`}`}) × ${nViews} views = ${totalJobs} detections, ${workers} detect thread(s), ffmpeg ${ffThreads || 'auto'} thread(s) per video`);
+        log(`Batch detection: ${frames.length} frames (${opts.frames ? 'listed with --frames' : `stride ${stride}${opts.allFrames ? ', every frame' : `, target ${opts.target}`}`}) × ${nViews} views = ${totalJobs} detections, detector ${describeDetectionOptions(opts.detection)}, ${workers} detect thread(s), ffmpeg ${ffThreads || 'auto'} thread(s) per video`);
         const tDet = performance.now();
         let done = 0, failed = 0, lastReport = performance.now();
         const decoded = new Array(nViews).fill(0);
@@ -498,7 +537,7 @@ async function calibrate({ a, root, cpus, ffmpeg, opts, refine, patternArg, boar
             const state = {
                 sessionName: session.rootName, sessionLayout: session.layout, totalFrames, fps,
                 views: views.map(v => ({ name: v.name, path: v.path, info: { width: v.info.width, height: v.info.height, totalFrames: v.info.totalFrames } })),
-                board, sampledFrames: frames, detections: store,
+                board, detectionOptions: opts.detection, sampledFrames: frames, detections: store,
                 exclusions: { intrinsics: new Set(), extrinsics: new Set() }, referenceView: refIdx,
                 intrinsics, extrinsics, extrinsicsMeta, sbaResult,
             };
@@ -774,7 +813,7 @@ function cameraRow(live, name, v) {
  * one that finds more corners. The app probes the frame on screen; here a few frames spread
  * over each video (fast seek) are probed.
  */
-async function probePattern(board, views, pool, { ffmpeg, fastMarkers, samples = 5 }) {
+async function probePattern(board, views, pool, { ffmpeg, detection, samples = 5 }) {
     if (!legacyPatternDiffers(board)) {
         log(`Board pattern: ${board.boardY} rows (odd) — legacy and current ChArUco layouts are identical, nothing to probe`);
         return normalizeBoard({ ...board, legacyPattern: false });
@@ -789,7 +828,7 @@ async function probePattern(board, views, pool, { ffmpeg, fastMarkers, samples =
         }
     }
     const score = async (legacy) => {
-        await pool.configure(normalizeBoard({ ...board, legacyPattern: legacy }), { fastMarkers });
+        await pool.configure(normalizeBoard({ ...board, legacyPattern: legacy }), detection);
         const rs = await Promise.all(images.map((im, i) => pool.detect({ frame: i, view: im.v, gray: im.gray.slice(), width: im.width, height: im.height })));
         return { corners: rs.reduce((x, r) => x + r.ids.length, 0), markers: rs.reduce((x, r) => x + r.numMarkers, 0) };
     };
