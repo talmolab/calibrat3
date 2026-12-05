@@ -22,7 +22,6 @@ import { emit, on } from './events.js';
 import { registerKeyHandler } from './video-panel.js';
 import { setDetectionWorkersBusy, waitForDetectionWorkers } from './worker-controls.js';
 
-const MAX_INFLIGHT_PER_VIEW = 2;   // frames handed to the pool but not yet returned, per view
 const THUMB_WIDTH = 160;
 const BOARD_FIELDS = ['boardX', 'boardY', 'squareLength', 'markerLength', 'arucoDict', 'boardPattern'];
 // Auto (calib.io): dictionaries searched, in order (stop at the first with AUTO_ENOUGH markers), and
@@ -393,6 +392,9 @@ export async function runBatchDetection() {
     finally { detectionBusy = false; }
     const { frames, stride } = plannedFrames();
     const nViews = state.views.length;
+    // Enough per view for every worker to have a frame, and never fewer than 2 (as before): with
+    // few cameras and many workers, 2 per view left workers idle.
+    const maxInflightPerView = Math.max(2, Math.ceil(pool.size / nViews));
     const totalJobs = frames.length * nViews;
 
     state.detectionRunning = true;
@@ -406,7 +408,7 @@ export async function runBatchDetection() {
     setStageStatus('stage2', 'Detecting…', 'active');
     progress.show(`0 / ${totalJobs}`);
     $('detectionResults').style.display = 'none';
-    log(`Batch detection: ${frames.length} frames (stride ${stride}) × ${nViews} views = ${totalJobs} detections, board ${board.boardX}x${board.boardY} ${board.dictName}, ${pool.size} worker(s)`);
+    log(`Batch detection: ${frames.length} frames (stride ${stride}) × ${nViews} views = ${totalJobs} detections, board ${board.boardX}x${board.boardY} ${board.dictName}, ${pool.size} worker(s), up to ${maxInflightPerView} frames in flight per view`);
 
     const store = new DetectionStore(viewNames());
     state.detections = store;
@@ -441,8 +443,8 @@ export async function runBatchDetection() {
             const decodedBefore = decoder.stats.decoded;
             try {
                 for await (const { frame, videoFrame } of decoder.iterateFrames(frames, { maxPending: 2, signal: abort.signal })) {
+                    while (inflight.size >= maxInflightPerView && !abort.signal.aborted) await Promise.race(inflight);
                     if (abort.signal.aborted) { videoFrame.close(); break; }
-                    while (inflight.size >= MAX_INFLIGHT_PER_VIEW) await Promise.race(inflight);
                     let p;
                     try {
                         p = pool.detect({ frame, view: v, image: videoFrame, width: view.info.width, height: view.info.height, wantThumb: v === 0, thumbWidth: THUMB_WIDTH });
