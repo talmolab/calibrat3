@@ -14,6 +14,7 @@ import { normalizeBoard, numCorners, numMarkers, legacyPatternDiffers } from '..
 import { CALIBIO_PRESETS, presetById, presetBoard, presetForBoard } from '../calib/board-presets.js';
 import { identifyCalibioBoard, AUTO_SEARCH, sizeAmbiguityText } from '../calib/board-identify.js';
 import { stridedFrames } from '../calib/frame-selection.js';
+import { normalizeDetectionOptions, changedDetectionOptions, describeDetectionOptions } from '../calib/detection-options.js';
 import { log, fmtMs } from './log-panel.js';
 import { $, el, intInput, numInput, setStageStatus, expandStage, setEnabled, showError, Progress, errorColor } from './stages.js';
 import { FrameStrip, viridisLike } from './frame-strip.js';
@@ -272,7 +273,7 @@ async function resolvePreset() {
  * conventions and keeping the one that finds more corners. Only matters for even-row boards.
  * Sets the select to the winner so batch detection and the exported board.toml are explicit.
  */
-async function resolvePattern(board) {
+async function resolvePattern(board, options) {
     if (boardPatternChoice() !== 'auto') return board;
     if (!legacyPatternDiffers(board)) {
         log(`Board pattern: ${board.boardY} rows (odd) — legacy and current ChArUco layouts are identical, nothing to probe`);
@@ -281,10 +282,9 @@ async function resolvePattern(board) {
     }
     const pool = controllers.pool;
     const frame = state.currentFrame;
-    const fast = $('fastDetectCheck').checked;
     const score = async (legacy) => {
         const b = normalizeBoard({ ...board, legacyPattern: legacy });
-        await pool.configure(b, { fastMarkers: fast });
+        await pool.configure(b, options);
         const rs = await Promise.all(state.views.map(async (view, v) => {
             const r = await view.decoder.getFrame(frame);
             if (!r) return null;
@@ -325,6 +325,36 @@ function plannedFrames() {
     return stridedFrames(state.totalFrames, Math.max(1, intInput('targetSamples', 100)));
 }
 
+// ---- detection settings (calib/detection-options.js) -------------------------------
+
+/** The Detection settings panel, checked: throws with the setting's name when a value is out of range. */
+export function getDetectionOptions() {
+    return normalizeDetectionOptions({
+        fastMarkers: $('fastDetectCheck').checked,
+        minMarkers: $('minMarkers').value,
+        recoverMarkers: $('recoverMarkersCheck').checked,
+        minMarkerPerimeterRate: $('minMarkerPerimeterRate').value,
+        markerRefinement: $('markerRefinement').value,
+        adaptiveThreshWinSizeMax: $('adaptiveThreshWinSizeMax').value,
+    });
+}
+
+/** Fill the panel from a restored session's settings (null: none recorded, the panel is left as it is). Opens Advanced when one of its settings is not the default. */
+export function setDetectionForm(options) {
+    // A session saved before detection settings were recorded has none: its
+    // detections may have used other settings, so leave the panel as it is.
+    if (!options) return;
+    const o = normalizeDetectionOptions(options);
+    $('fastDetectCheck').checked = o.fastMarkers;
+    $('minMarkers').value = String(o.minMarkers);
+    $('recoverMarkersCheck').checked = o.recoverMarkers;
+    $('minMarkerPerimeterRate').value = String(o.minMarkerPerimeterRate);
+    $('markerRefinement').value = o.markerRefinement;
+    $('adaptiveThreshWinSizeMax').value = String(o.adaptiveThreshWinSizeMax);
+    const c = changedDetectionOptions(o);
+    if (['recoverMarkers', 'minMarkerPerimeterRate', 'markerRefinement', 'adaptiveThreshWinSizeMax'].some(k => k in c)) $('detectionAdvanced').open = true;
+}
+
 // ---- single frame --------------------------------------------------------------
 
 export async function detectCurrentFrame() {
@@ -336,11 +366,12 @@ export async function detectCurrentFrame() {
     const t0 = performance.now();
     try {
         $('detectCurrentResult').textContent = 'detecting…';
+        const options = getDetectionOptions();
         await waitForDetectionWorkers();
         await resolvePreset();
-        const board = await resolvePattern(getBoardFromForm());
+        const board = await resolvePattern(getBoardFromForm(), options);
         state.board = board;
-        await pool.configure(board, { fastMarkers: $('fastDetectCheck').checked });
+        await pool.configure(board, options);
         const results = await Promise.all(state.views.map(async (view, v) => {
             const r = await view.decoder.getFrame(frame);
             if (!r) return null;
@@ -371,8 +402,9 @@ export async function runBatchDetection() {
     const pool = controllers.pool;
     const vc = controllers.video;
     if (state.isPlaying) vc.stopPlayback();
-    let board;
+    let board, options;
     try {
+        options = getDetectionOptions();
         await waitForDetectionWorkers();
         await resolvePreset();
     } catch (e) {
@@ -382,7 +414,7 @@ export async function runBatchDetection() {
         return;
     }
     try {
-        board = await resolvePattern(getBoardFromForm());
+        board = await resolvePattern(getBoardFromForm(), options);
         state.board = board;
     } catch (e) {
         showError(`Board pattern probe failed: ${e.message}`);
@@ -408,7 +440,8 @@ export async function runBatchDetection() {
     setStageStatus('stage2', 'Detecting…', 'active');
     progress.show(`0 / ${totalJobs}`);
     $('detectionResults').style.display = 'none';
-    log(`Batch detection: ${frames.length} frames (stride ${stride}) × ${nViews} views = ${totalJobs} detections, board ${board.boardX}x${board.boardY} ${board.dictName}, ${pool.size} worker(s), up to ${maxInflightPerView} frames in flight per view`);
+    log(`Batch detection: ${frames.length} frames (stride ${stride}) × ${nViews} views = ${totalJobs} detections, board ${board.boardX}x${board.boardY} ${board.dictName}, detector ${describeDetectionOptions(options)}, ${pool.size} worker(s), up to ${maxInflightPerView} frames in flight per view`);
+    state.detectionOptions = options;
 
     const store = new DetectionStore(viewNames());
     state.detections = store;
@@ -435,7 +468,7 @@ export async function runBatchDetection() {
     const ticker = setInterval(() => update(false), 200);
 
     try {
-        await pool.configure(board, { fastMarkers: $('fastDetectCheck').checked });
+        await pool.configure(board, options);
         const t1 = performance.now();
         await Promise.all(state.views.map(async (view, v) => {
             const inflight = new Set();

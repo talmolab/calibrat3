@@ -161,17 +161,35 @@ try {
     if (live.some(n => n < 6)) throw new Error(`live detection: ${JSON.stringify(live)}`);
     step(`detect-current-frame: ${JSON.stringify(live)} corners`);
 
+    // --- Detection settings reach the workers: a minimum marker size of 4 (perimeter 4x the
+    // image's longest side) finds nothing; back to the default finds the same corners again.
+    const detectFrame5 = async () => {
+        await page.evaluate(() => { window.__calibrat3.state.liveDetection = null; });
+        await page.click('#detectCurrentBtn');
+        await waitState(() => window.__calibrat3.state.liveDetection && window.__calibrat3.state.liveDetection.frame === 5, null, { timeout: 60000 });
+        return page.evaluate(() => window.__calibrat3.state.liveDetection.perView.map(d => d ? d.ids.length : -1));
+    };
+    await page.click('#detectionAdvanced summary');
+    await page.fill('#minMarkerPerimeterRate', '4');
+    const tooBig = await detectFrame5();
+    if (tooBig.some(n => n !== 0)) throw new Error(`min marker size 4 still found corners: ${JSON.stringify(tooBig)}`);
+    await page.fill('#minMarkerPerimeterRate', '0.03');
+    const again = await detectFrame5();
+    if (JSON.stringify(again) !== JSON.stringify(live)) throw new Error(`default settings again: ${JSON.stringify(again)} vs ${JSON.stringify(live)}`);
+    step(`detection settings reach the workers: min marker size 4 -> ${JSON.stringify(tooBig)}, default -> ${JSON.stringify(again)}`);
+
     // --- session save/restore round trip (in-page, through the real modules)
     const rt = await page.evaluate(async () => {
         const { serializeSession, validateSession, restoreSession } = await import('./import-export/session-save.js');
         const s = window.__calibrat3.state;
         const json = JSON.parse(JSON.stringify(serializeSession(s)));
-        const before = { det: s.detections.size, frame7: Array.from(s.detections.get(7, 2).ids), fx: s.intrinsics[1].fx, excl: Array.from(s.exclusions.intrinsics) };
-        s.detections = null; s.intrinsics = []; s.exclusions.intrinsics = new Set();
+        const before = { det: s.detections.size, frame7: Array.from(s.detections.get(7, 2).ids), fx: s.intrinsics[1].fx, excl: Array.from(s.exclusions.intrinsics), detOpts: s.detectionOptions };
+        if (!s.detectionOptions || s.detectionOptions.minMarkers !== 2) return { error: `batch run did not record its detector settings: ${JSON.stringify(s.detectionOptions)}` };
+        s.detections = null; s.intrinsics = []; s.exclusions.intrinsics = new Set(); s.detectionOptions = null;
         const v = validateSession(json, s);
         if (!v.ok) return { error: v.problems.join('; ') };
         restoreSession(json, s);
-        const after = { det: s.detections.size, frame7: Array.from(s.detections.get(7, 2).ids), fx: s.intrinsics[1].fx, excl: Array.from(s.exclusions.intrinsics) };
+        const after = { det: s.detections.size, frame7: Array.from(s.detections.get(7, 2).ids), fx: s.intrinsics[1].fx, excl: Array.from(s.exclusions.intrinsics), detOpts: s.detectionOptions };
         return { before, after, bytes: JSON.stringify(json).length };
     });
     if (rt.error || JSON.stringify(rt.before) !== JSON.stringify(rt.after)) throw new Error(`session round trip: ${JSON.stringify(rt)}`);

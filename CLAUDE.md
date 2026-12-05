@@ -36,7 +36,7 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    every other output is closed immediately. Feeding pauses while >`maxPending`
    wanted frames await the consumer, so memory is bounded. `VideoFrame`s are
    TRANSFERRED to `detect-worker.js` (OpenCV.js in the worker; dictionary/board/
-   detectors cached per board config) and closed there. Per-view in-flight cap is
+   detectors cached per board config and detector settings) and closed there. Per-view in-flight cap is
    `max(2, ceil(pool.size / nViews))`: 2 as before when there are enough cameras to fill
    the pool, more with few cameras and many workers so none sits idle. Decoder buffering
    stays at two pending frames per view. Thumbnails (160 px JPEG Blobs, view 0) are produced by the
@@ -47,6 +47,25 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    finds markers on a half-resolution image and refines corners at full
    resolution: ~2x faster on frames with a board, but small/far boards lose
    corners, so it is off by default.
+1a. **Detector settings** (`calib/detection-options.js`, the Detection settings panel, the
+   CLI's `--min-markers`, `--marker-recovery`, `--min-marker-size`, `--marker-refinement`,
+   `--max-threshold-window`). `DETECTION_DEFAULTS` are OpenCV's defaults plus subpixel marker
+   corners — exactly the detector before the settings existed (checked: identical detections
+   on the sample and real sessions); keep it that way unless a change is measured.
+   `node scripts/compare-detections.mjs [--ref REF] <session>... [-- <CLI options>]` is that
+   check: it runs the CLI from `origin/main` (git archive; fetch first) or REF and from the working tree and compares
+   corner ids and positions (per-detection `ms` ignored) and the calibration.toml. Every value
+   is checked in one place (`normalizeDetectionOptions`; OpenCV asserts on a zero minimum
+   marker size). The settings of a batch run are stored in `state.detectionOptions`, saved with
+   the session and in the CLI report. Auto board identification (`markers` requests) uses
+   OpenCV's defaults regardless. Marker recovery accepts a re-read candidate within the
+   dictionary's correction capacity: DICT_4X4_1000 has 0 correction bits, DICT_5X5_1000 2.
+   Measured with the CLI (2026-12-04, sample + a 4-camera and a 10-camera HEVC session,
+   300 sampled frames): settings that add corners also add error — on the 10-camera
+   session min markers 1 gave +32 % corners and p95 0.32 -> 1.00 px after SBA, recovery
+   +30 % corners and 0.32 -> 0.43 px; marker refinement None was slightly worse
+   everywhere; min marker size 0.015 changed nothing; window 53 px added < 2 % corners.
+   `minMarkers` 0 found exactly what 1 found everywhere, so only 1 and 2 are offered.
 1b. **Display decode is streaming** (`_decodeForDisplay`). The decoder stays OPEN
    between seeks: stepping/playback feeds only the next chunk(s) and waits for the
    target frame to be emitted (outputs come in presentation order); everything the
@@ -303,6 +322,7 @@ node cli/calibrate.mjs sample_session --out /tmp/calibration.toml   # command li
 node tests/e2e/smoke-pipeline.mjs
 SESSION=/tmp/synthetic_session node tests/e2e/stress-synthetic.mjs   # after scripts/make_synthetic_session.py
 node tests/e2e/cli-parity.mjs   # CLI vs app on SESSION (default sample_session); starts its own server
+node scripts/compare-detections.mjs sample_session -- --target 300   # detections: main vs working tree
 ```
 
 `package.json` (`"type": "module"`) exists only so Node runs the `.js` ESM sources (and so the
