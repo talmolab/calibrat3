@@ -96,8 +96,8 @@ before these settings existed):
                               longest side, > 0 and <= 4 (default 0.03, OpenCV's)
   --marker-refinement M       subpixel | none: ArUco marker corner refinement (default
                               subpixel; ChArUco corners are always refined)
-  --max-threshold-window PX   largest adaptive-threshold window, px, integer >= 3 (default 23,
-                              OpenCV's; windows go 3, 13, 23, ...)
+  --max-threshold-window PX   largest adaptive-threshold window, px, integer 3 to 1000 (default
+                              23, OpenCV's; windows go 3, 13, 23, ...)
 
 Intrinsics (stage 3):
   --min-corners N             min corners per frame (default 6)
