@@ -12,6 +12,7 @@
  */
 
 import { DetectionStore, b64FromTyped, typedFromB64 } from '../calib/detection-store.js';
+import { normalizeDetectionOptions } from '../calib/detection-options.js';
 import { shortenNames } from '../loading/folder-loader.js';
 
 export const SESSION_FORMAT_VERSION = 1;
@@ -57,6 +58,12 @@ export function validateSession(saved, state) {
         const v = state.views[i];
         if (v && (v.info.width !== sv.width || v.info.height !== sv.height)) problems.push(`${sv.name}: size ${sv.width}x${sv.height} saved vs ${v.info.width}x${v.info.height} open`);
     });
+    // Checked here, before restoreSession replaces anything: a setting this version refuses
+    // (a newer version's, a hand edit) must refuse the whole file, not stop it half applied.
+    if (saved.detectionOptions) {
+        try { normalizeDetectionOptions(saved.detectionOptions); }
+        catch (e) { problems.push(`Detection settings: ${e.message}`); }
+    }
     return { ok: problems.length === 0, problems };
 }
 

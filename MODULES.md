@@ -312,7 +312,8 @@ SBA + reprojection metadata (flat arrays). Imports: calib/board.
 folder via the File System Access API, else a download), `downloadText`,
 `SESSION_FORMAT_VERSION`. Saves `detectionOptions` (null in sessions saved before the
 detector settings existed: unknown, so restoring one leaves the Detection settings panel as it
-is). Imports: calib/detection-store.
+is). `validateSession` also refuses a file whose `detectionOptions` `normalizeDetectionOptions`
+refuses, so such a file changes nothing. Imports: calib/detection-store, calib/detection-options.
 
 ---
 
