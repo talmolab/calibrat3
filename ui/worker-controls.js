@@ -35,9 +35,20 @@ function update(entry, count) {
     return entry.update;
 }
 
+/**
+ * A pool's start settled, whoever started it. After a failed count change the workers also
+ * start again from a detection or a calibration request, so the status follows the pool, not
+ * only update().
+ */
+function settled(entry, ok) {
+    entry.ready = ok;
+    entry.failed = !ok;
+    render();
+}
+
 export function startWorkers() {
-    detection.pool = controllers.pool = new DetectorPool({ log });
-    calibration.pool = controllers.calib = new CalibWorker({ log, onBusyChange: render });
+    detection.pool = controllers.pool = new DetectorPool({ log, onReady: (ok) => settled(detection, ok) });
+    calibration.pool = controllers.calib = new CalibWorker({ log, onBusyChange: render, onReady: (ok) => settled(calibration, ok) });
     for (const entry of entries) {
         $(entry.id).addEventListener('change', () => {
             if (entry.update || entry.locked || entry.pool.pending.size) return;

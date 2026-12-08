@@ -18,6 +18,9 @@ export class CalibWorker {
         this.autoSize = Math.min(4, Math.max(1, hw - 2));
         this.size = Math.max(1, opts.size ?? this.autoSize);
         this.onBusyChange = opts.onBusyChange || (() => {});
+        // Called each time a start of the workers settles (true: ready, false: failed), whoever
+        // started it: a resize or a calibration request.
+        this.onReady = opts.onReady || (() => {});
         this.workers = [];
         this.inFlight = [];
         this.pending = new Map();   // requestId -> {resolve, reject, onProgress, workerIdx}
@@ -25,21 +28,28 @@ export class CalibWorker {
         this._ready = null;
     }
 
+    /** Spawn the workers. Idempotent; a pool that fails to start is dropped, so the next call starts it again. */
     init() {
         if (this._ready) return this._ready;
         const t0 = performance.now();
-        this._ready = Promise.all(Array.from({ length: this.size }, (_, i) => this._spawn(i))).then(() => {
+        const ready = Promise.all(Array.from({ length: this.size }, (_, i) => this._spawn(i))).then(() => {
             this.log(`Calibration worker pool ready (${this.size} worker${this.size > 1 ? 's' : ''}: OpenCV + calib modules) in ${(performance.now() - t0).toFixed(0)} ms`, 'success');
         });
-        return this._ready;
+        this._ready = ready;
+        // Runs before any caller sees the outcome: a cached rejection would fail every later
+        // resize and calibration request for good. A start that a resize replaced says nothing.
+        ready.then(() => { if (this._ready === ready) this.onReady(true); },
+            () => { if (this._ready === ready) { this.terminate(); this.onReady(false); } });
+        return ready;
     }
 
     /** Change worker count while idle; 0 restores automatic sizing. */
     async resize(size) {
         if (!Number.isSafeInteger(size) || size < 0) throw new Error('Worker count must be a nonnegative integer');
         const nextSize = size || this.autoSize;
-        await this.init();
-        if (nextSize === this.size) return;
+        // Let a pool that is starting finish; one that failed is gone and starts at the new size.
+        await this._ready?.catch(() => {});
+        if (this._ready && nextSize === this.size) return;
         if (this.pending.size) throw new Error('Cannot resize workers during calibration');
         this.terminate();
         this.size = nextSize;

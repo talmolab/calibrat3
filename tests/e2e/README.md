@@ -56,6 +56,10 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   (`make_synthetic_session.py … --board-x 14 --board-y 9 --square 20 --marker 15
   --dict-bits 5 --board-toml auto`), `?board=` / `?square=`, and Auto falling back to
   Custom on the sample session. Requires `SESSION=/path/to/that_session`.
+- **`workers-after-server-drop.mjs`** — the top bar's Detect / Calib worker counts after the
+  server goes away for a moment: a count set while it is stopped fails, and once it is back a
+  new count, or "Detect current frame" with no other change, starts the workers again with no
+  reload. Starts, stops and restarts its own `python3 server.py` on a free port (no `BASE`).
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app
   on the same session. (1) Frame numbering: H.264 B-frame videos whose frames show their own
   number (regular and fragmented MP4) decoded by the app's `OnDemandVideoDecoder` and by
