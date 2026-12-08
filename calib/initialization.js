@@ -108,7 +108,7 @@ async function loadSavedSession(saved) {
     const { ok, problems } = validateSession(saved, state);
     if (!ok) { showError(`Session does not match the open videos: ${problems.join('; ')}`); return; }
     restoreSession(saved, state);
-    setBoardForm(state.board, 'saved session');
+    if (saved.board != null) setBoardForm(state.board, 'saved session');   // a file without a board leaves the form as it is
     setDetectionForm(state.detectionOptions);
     $('referenceCamera').value = String(state.referenceView);
     log(`Restored session: ${state.detections ? state.detections.size : 0} sampled frames, ${state.intrinsics.filter(Boolean).length} intrinsics, ${state.extrinsics.filter(e => e && !e.error).length} extrinsics` +

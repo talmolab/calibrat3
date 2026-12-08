@@ -58,7 +58,8 @@ Imports: none.
 `DetectionStore` — Map<frame, per-view {ids:Int32Array, corners:Float32Array}>.
 `set/get/count/has/touch`, `frames()`, `framesForView`, `viewsWithMin`, `commonIds`
 (true intersection), `commonCount`, `cornerForId`, `summary`, `toJSON/fromJSON`
-(base64), `toPlain/fromPlain` (structured clone for workers). Also `b64FromTyped`,
+(base64; `fromJSON` throws on anything `toJSON` does not write: one entry per camera per frame,
+corners for every id), `toPlain/fromPlain` (structured clone for workers). Also `b64FromTyped`,
 `typedFromB64`. Imports: none.
 
 ### calib/covisibility.js
@@ -322,9 +323,13 @@ folder via the File System Access API, else a download), `downloadText`,
 `SESSION_FORMAT_VERSION`. Saves `detectionOptions` (null in sessions saved before the
 detector settings existed: unknown, so restoring one leaves the Detection settings panel as it
 is). `validateSession` also refuses a file whose `detectionOptions` `normalizeDetectionOptions`
-refuses, so such a file changes nothing. `restoreSession` decodes every part of the file
-(detections, per-frame intrinsics, relative poses) before it assigns anything, so a file that
-fails to decode throws with nothing changed either. Imports: calib/detection-store, calib/detection-options.
+refuses, so such a file changes nothing. `restoreSession` decodes every part of the file and
+checks it is the shape `serializeSession` writes (board through `normalizeBoard`, detections,
+exclusions, reference camera, each camera's intrinsics and extrinsics with every field the stages,
+overlays and exports read, relative poses, SBA result) before it assigns anything, so a file that
+fails throws an error naming the part, with nothing changed; one that passes can be drawn, saved
+and exported. A file without a board keeps the open one. Imports: calib/detection-store,
+calib/board, calib/detection-options.
 
 ---
 
@@ -377,7 +382,9 @@ with `--session-out` / `--report` next to the TOML.
 - `test-runner.html` — imports the same `test-*.mjs` files in the browser
   (`/tests/test-runner.html`, also on GitHub Pages).
 - `test-board`, `test-board-presets`, `test-board-identify`, `test-geometry`, `test-detection-store`, `test-covisibility`,
-  `test-frame-selection`, `test-folder-loader`, `test-sba`, `test-toml`.
+  `test-frame-selection`, `test-folder-loader`, `test-sba`, `test-toml`, `test-session-save` (a saved session
+  restores as it was; each part in a shape the app never writes refuses the file, names the part
+  and changes nothing).
 - `cli/test-ffmpeg-frames.mjs` (Node only, needs ffmpeg) — ffmpeg frame N is the app's frame N
   on B-frame videos (H.264, fragmented H.264, fragmented HEVC) whose frames show their own
   number as a barcode (`cli/barcode-video.mjs`).

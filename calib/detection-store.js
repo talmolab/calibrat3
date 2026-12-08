@@ -184,17 +184,24 @@ export class DetectionStore {
         return { version: 1, viewNames: this.viewNames, frames };
     }
 
+    /** Read toJSON's form back. Throws on anything else: a session file can come from anywhere. */
     static fromJSON(obj) {
+        if (!Array.isArray(obj.viewNames) || !obj.viewNames.every(n => typeof n === 'string')) throw new Error('viewNames: not a list of camera names');
+        if (!Array.isArray(obj.frames)) throw new Error('frames: not a list');
         const store = new DetectionStore(obj.viewNames);
         for (const fr of obj.frames) {
+            if (!fr || typeof fr !== 'object' || !Array.isArray(fr.views) || fr.views.length !== store.numViews) {
+                throw new Error(`frame ${JSON.stringify(fr?.frame)}: not one detection or null per camera`);
+            }
             store.touch(fr.frame);
             fr.views.forEach((d, v) => {
-                if (!d) return;
-                store.set(fr.frame, v, {
-                    ids: typedFromB64(d.ids, Int32Array),
-                    corners: typedFromB64(d.corners, Float32Array),
-                    numMarkers: d.numMarkers, ms: d.ms,
-                });
+                if (d === null) return;
+                const where = `frame ${fr.frame}, ${store.viewNames[v]}`;
+                if (typeof d !== 'object' || typeof d.ids !== 'string' || typeof d.corners !== 'string') throw new Error(`${where}: not a detection`);
+                if (![d.numMarkers, d.ms].every(x => x === undefined || x === null || Number.isFinite(x))) throw new Error(`${where}: numMarkers or ms is not a number`);
+                const ids = typedFromB64(d.ids, Int32Array), corners = typedFromB64(d.corners, Float32Array);
+                if (corners.length !== 2 * ids.length) throw new Error(`${where}: ${corners.length / 2} corners for ${ids.length} ids`);
+                store.set(fr.frame, v, { ids, corners, numMarkers: d.numMarkers, ms: d.ms });
             });
         }
         return store;

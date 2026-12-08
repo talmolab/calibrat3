@@ -1,16 +1,16 @@
 /**
  * tests/e2e/damaged-session-changes-nothing.mjs — "Load session" with a file that cannot be
- * decoded leaves the open session exactly as it was.
+ * decoded, or whose parts are not the shape the app writes, leaves the open session exactly as
+ * it was.
  *
  * The app calibrates the sample session (detection, intrinsics, extrinsics). Then session
  * files of the same videos are loaded through the real "Load session" input, one at a time.
  * Each holds another calibration (30 mm squares instead of 24, every focal length x1.25,
- * cameras moved 50 mm, every other frame's detections) and one part that cannot be decoded,
- * as a hand edit, a tool that rewrote the JSON or a crafted file could leave it. They pass
- * validateSession (same views, valid detector settings) and fail while the session is
- * restored. Each must end in "Failed to load session" and change nothing: everything a save
- * writes, the board form, the detection summary, the TOML preview and Export
- * calibration.toml stay the app's own.
+ * cameras moved 50 mm, every other frame's detections) and one damaged part, as a hand edit,
+ * a tool that rewrote the JSON or a crafted file could leave it. They pass validateSession
+ * (same views, valid detector settings). Each must end in "Failed to load session" with a
+ * message naming the damaged part, and change nothing: everything a save writes, the board
+ * form, the detection summary, the TOML preview and Export calibration.toml stay the app's own.
  *
  * One case for each place the restore decodes, which used to throw half-way with the parts
  * before it already applied:
@@ -20,8 +20,11 @@
  *     frames beside the app's intrinsics;
  *   - the extrinsics' relative poses (new Map): Export wrote the file's cameras while the
  *     preview showed the app's.
- * plus other damage that throws at the same places. Last, the same file undamaged must load,
- * so the cases fail on their damage alone.
+ * plus other damage that throws at the same places. Then parts the restore used to take as
+ * given, in shapes the app never writes: they were applied, and either the redraw then threw
+ * (extrinsics that are an object: Export wrote the file's cameras while the preview showed the
+ * app's) or the file loaded with no message. Last, the same file undamaged must load, so the
+ * cases fail on their damage alone.
  *
  * Run: python3 server.py <port> &  BASE=http://localhost:<port> node tests/e2e/damaged-session-changes-nothing.mjs
  * Without BASE, starts `python3 server.py` on a free port. Env: HEADFUL=1.
@@ -43,20 +46,37 @@ if (!BASE) {
     for (let i = 0; i < 50; i++) { try { await fetch(`${BASE}/index.html`); break; } catch (_) { await new Promise(r => setTimeout(r, 200)); } }
 }
 
-// Each case damages one part of the other session's file. `site` is where the restore throws.
+// Each case damages one part of the other session's file. `part` is the part the message must name.
 const CASES = [
-    { name: 'a detection whose corner ids are 3 bytes, not a whole Int32', site: 'detections',
+    { name: 'a detection whose corner ids are 3 bytes, not a whole Int32', part: 'detections',
       damage: (s) => { const fr = s.detections.frames[s.detections.frames.length - 1]; const v = Math.max(0, fr.views.findIndex(Boolean)); fr.views[v] = { ids: 'AAAA', corners: '', numMarkers: 1, ms: 1 }; } },
-    { name: 'a detection whose base64 has characters base64 does not use', site: 'detections',
+    { name: 'a detection whose base64 has characters base64 does not use', part: 'detections',
       damage: (s) => { const fr = s.detections.frames[0]; const v = Math.max(0, fr.views.findIndex(Boolean)); fr.views[v] = { ...fr.views[v], corners: '!!!!' }; } },
-    { name: 'a detection list that is not a list', site: 'detections',
+    { name: 'a detection list that is not a list', part: 'detections',
       damage: (s) => { s.detections.frames = { 0: s.detections.frames[0] }; } },
-    { name: 'a per-frame intrinsics array of 3 bytes, not a whole Float32', site: 'intrinsics',
+    { name: 'a per-frame intrinsics array of 3 bytes, not a whole Float32', part: 'intrinsics',
       damage: (s) => { s.intrinsics.find(Boolean).perFrame.errors.b64 = 'AAAA'; } },
-    { name: 'a per-frame intrinsics array with no data', site: 'intrinsics',
+    { name: 'a per-frame intrinsics array with no data', part: 'intrinsics',
       damage: (s) => { delete s.intrinsics[s.intrinsics.length - 1].perFrame.rvecs.b64; } },
-    { name: 'relative poses that are an object, not a list of [key, pose] pairs', site: 'extrinsics',
+    { name: 'relative poses that are an object, not a list of [key, pose] pairs', part: 'extrinsicsMeta',
       damage: (s) => { s.extrinsicsMeta.relativePoses = Object.fromEntries(s.extrinsicsMeta.relativePoses); } },
+    // Parts the restore took as given.
+    { name: 'extrinsics that are an object keyed by camera, not a list', part: 'extrinsics',
+      damage: (s) => { s.extrinsics = Object.fromEntries(s.extrinsics.map((e, i) => [String(i), e])); } },
+    { name: 'a camera whose intrinsics have no per-frame arrays', part: 'intrinsics',
+      damage: (s) => { s.intrinsics[1].perFrame = null; } },
+    { name: 'a board whose markers are larger than its squares', part: 'board',
+      damage: (s) => { s.board.markerLength = 40; } },
+    { name: 'sampled frames given as a count, not a list', part: 'sampledFrames',
+      damage: (s) => { s.sampledFrames = s.sampledFrames.length; } },
+    { name: 'exclusions written as text', part: 'exclusions',
+      damage: (s) => { s.exclusions.intrinsics = s.detections.frames.slice(0, 3).map(f => f.frame).join(','); } },
+    { name: 'a reference camera the session does not have', part: 'referenceView',
+      damage: (s) => { s.referenceView = s.session.views.length; } },
+    { name: 'detections of one camera fewer than the session has', part: 'detections',
+      damage: (s) => { s.detections.viewNames.pop(); for (const fr of s.detections.frames) fr.views.pop(); } },
+    { name: 'bundle adjustment without its result', part: 'sba',
+      damage: (s) => { s.sba = { config: { engine: 'js' }, meta: {} }; } },
 ];
 
 const browser = await chromium.launch({ headless: !process.env.HEADFUL });
@@ -137,17 +157,18 @@ try {
             await loadSessionFile(page, other);
             await page.waitForFunction(() => document.getElementById('errorMsg').style.display === 'block', null, { timeout: 30000 }).catch(() => {});
             const banner = await errorBanner(page);
-            if (!banner || !banner.startsWith('Failed to load session')) { fail(`${c.site}, ${c.name}: expected "Failed to load session", got ${banner ? `"${banner}"` : 'no error'}`); continue; }
+            if (!banner || !banner.startsWith('Failed to load session')) { fail(`${c.part}, ${c.name}: expected "Failed to load session", got ${banner ? `"${banner}"` : 'no error'}`); continue; }
             const changed = [];
             if (await savedNow(page) !== mine) changed.push('what Save session writes (board, detections, intrinsics, extrinsics or exclusions)');
             if (await screenNow(page) !== shown) changed.push('the screen (board form, detector settings, detection summary or TOML preview)');
             if (!await page.evaluate(() => { const st = window.__calibrat3.state; return st.reproj === window.__kept.reproj && st.thumbnails === window.__kept.thumbnails; })) changed.push('the cross-view reprojection or the thumbnails');
             if (body(await exportToml(page)) !== body(exported)) changed.push('Export calibration.toml, which no longer writes what the TOML preview shows');
-            if (changed.length) fail(`${c.site}, ${c.name}: the load failed ("${banner}") but changed ${changed.join('; ')}`);
-            else if (page.pageErrors.length) fail(`${c.site}, ${c.name}: page errors: ${page.pageErrors.join(' | ')}`);
-            else step(`ok   ${c.site}, ${c.name}: "${banner}", nothing changed`);
+            if (changed.length) fail(`${c.part}, ${c.name}: the load failed ("${banner}") but changed ${changed.join('; ')}`);
+            else if (page.pageErrors.length) fail(`${c.part}, ${c.name}: page errors: ${page.pageErrors.join(' | ')}`);
+            else if (!new RegExp(`\\b${c.part}\\b`).test(banner)) fail(`${c.part}, ${c.name}: nothing changed, but the message does not name ${c.part}: "${banner}"`);
+            else step(`ok   ${c.part}, ${c.name}: "${banner}", nothing changed`);
         } catch (e) {
-            fail(`${c.site}, ${c.name}: ${e.message}`);
+            fail(`${c.part}, ${c.name}: ${e.message}`);
         } finally {
             await page.close();
         }
