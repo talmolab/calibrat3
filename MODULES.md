@@ -138,7 +138,10 @@ defaults); `fmtMs`. Imports: sba, geometry.
 
 ### calib/initialization.js
 `initApp()` — wires log panel, stages, video panel, loaders (sample / folder / saved
-session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`.
+session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`. A restored session
+redraws every stage, the TOML preview and the export buttons from the restored state, the parts
+the file leaves out too (a file without detections clears the open session's results from the
+screen); a file without a board leaves the board form as it is.
 Imports: ui/app-state, ui/log-panel, ui/stages, ui/video-panel, ui/stage-*, ui/events,
 ui/worker-controls, loading/folder-loader, import-export/session-save.
 
@@ -213,7 +216,8 @@ URL parameters (`boardSetByUrl`: a URL board wins over board.toml), Auto (`resol
 before the pattern probe: `pool.markers` on the current frame then up to 11 more, through
 calib/board-identify's `AUTO_SEARCH` and `sizeAmbiguityText`, cached per session), sampling info, the Detection settings panel (`getDetectionOptions`, `setDetectionForm`), `detectCurrentFrame`,
 `runBatchDetection` (sequential decode → pool, in-flight cap, cancel, throttled
-progress, summary log), `renderResults` (strip + virtual table + filters), `stepSampled`.
+progress, summary log), `renderResults` (strip + virtual table + filters; hides them when there
+are no detections), `stepSampled`.
 Imports: app-state, calib/detection-store, calib/board, calib/board-presets,
 calib/board-identify, calib/frame-selection, calib/detection-options, log-panel, stages, frame-strip, virtual-table,
 events, video-panel, worker-controls.
@@ -231,7 +235,8 @@ Imports: app-state, log-panel, stages, frame-strip, plots, gallery, calib/triang
 calib/sba, calib/geometry, events.
 
 ### ui/stage-export.js
-`setupExportStage`, `buildToml`, `updateTomlPreview`; saves TOML / JSON /
+`setupExportStage`, `buildToml`, `updateTomlPreview` (also the export buttons, and Stage 5's status
+back to "Waiting for calibration" when there is no TOML); saves TOML / JSON /
 board.toml / session into the session folder (`state.sessionDirHandle`) when the
 browser can, else downloads, and logs where each file went. Imports: app-state,
 import-export/*, log-panel, stages, events.

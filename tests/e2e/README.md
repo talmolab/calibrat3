@@ -73,8 +73,11 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   per case. `BASE` (default: starts `python3 server.py` on a free port).
 - **`restored-session-matches-screen.mjs`** — a session file "Load session" accepts is applied as
   the screen then shows it: with frame numbers written as text ("12"), the frames shown excluded
-  stay out of the next Compute intrinsics. `BASE` (default: starts `python3 server.py` on a free
-  port).
+  stay out of the next Compute intrinsics; and the screen after loading a file over a calibrated
+  session (only the header, detections only, no extrinsics, the whole session) is the screen
+  after loading it with only the videos open: stage statuses, result sections, exclusion counts,
+  TOML preview, Compute / Save / Export buttons. `BASE` (default: starts `python3 server.py` on
+  a free port).
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app
   on the same session. (1) Frame numbering: H.264 B-frame videos whose frames show their own
   number (regular and fragmented MP4) decoded by the app's `OnDemandVideoDecoder` and by

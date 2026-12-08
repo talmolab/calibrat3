@@ -113,21 +113,21 @@ async function loadSavedSession(saved) {
     $('referenceCamera').value = String(state.referenceView);
     log(`Restored session: ${state.detections ? state.detections.size : 0} sampled frames, ${state.intrinsics.filter(Boolean).length} intrinsics, ${state.extrinsics.filter(e => e && !e.error).length} extrinsics` +
         `${state.exclusions.intrinsics.size + state.exclusions.extrinsics.size ? `, ${state.exclusions.intrinsics.size}/${state.exclusions.extrinsics.size} exclusions` : ''}. Thumbnails are not stored; galleries show frame numbers only.`, 'success');
-    if (state.detections) {
-        renderDetections();
-        setStageStatus('stage2', `${state.detections.summary(6).framesAllViewsGood} frames good in all views (${state.detections.size} sampled, restored)`, 'complete');
-        setEnabled('computeIntrinsicsBtn', true);
-        setStageStatus('stage3', 'Ready');
-        emit('detections-changed', {});
-    }
-    if (state.intrinsics.some(Boolean)) {
-        renderIntrinsics();
-        setStageStatus('stage3', `${state.intrinsics.filter(Boolean).length} cameras (restored)`, 'complete');
-        setEnabled('computeExtrinsicsBtn', true);
-        setStageStatus('stage4', state.extrinsics.some(e => e && !e.error) ? 'Extrinsics restored — recompute to view reprojection' : 'Ready');
-        expandStage('stage3');
-        emit('intrinsics-changed', {});
-    }
+    // Every stage, the TOML preview and the export buttons are drawn from the restored state, the
+    // parts the file leaves out too: a file without detections or results clears what the screen
+    // showed of the open session instead of leaving it beside an empty state.
+    const detections = state.detections, intrinsics = state.intrinsics.filter(Boolean).length;
+    renderDetections();
+    setStageStatus('stage2', detections ? `${detections.summary(6).framesAllViewsGood} frames good in all views (${detections.size} sampled, restored)` : 'Ready', detections ? 'complete' : '');
+    emit('detections-changed', {});
+    renderIntrinsics();
+    emit('intrinsics-changed', {});
+    for (const kind of ['intrinsics', 'extrinsics']) emit('exclusions-changed', { kind });
+    setEnabled('computeIntrinsicsBtn', !!detections);
+    setStageStatus('stage3', intrinsics ? `${intrinsics} cameras (restored)` : (detections ? 'Ready' : 'Waiting for detections'), intrinsics ? 'complete' : '');
+    setEnabled('computeExtrinsicsBtn', intrinsics > 0);
+    setStageStatus('stage4', !intrinsics ? 'Waiting for intrinsics' : (state.extrinsics.some(e => e && !e.error) ? 'Extrinsics restored — recompute to view reprojection' : 'Ready'));
+    if (intrinsics) expandStage('stage3');
     controllers.video.redraw();
 }
 

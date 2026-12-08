@@ -11,6 +11,17 @@
  *    frames excluded and "6 frame(s) excluded — recompute to apply", but Compute intrinsics fitted
  *    every camera on all of them (framesExcluded 0). Now the text is read as frame numbers: the
  *    next Compute leaves the 6 frames out. Then the same file with numbers, which always worked.
+ * 2. Files that leave parts out: only the header (no board, detections or results), detections
+ *    with exclusions but no calibration, detections and intrinsics without extrinsics, and the
+ *    whole session. The stages used to be redrawn only for the parts a file has, so after the
+ *    header-only file the screen still showed "21 sampled", the intrinsics and a full TOML preview
+ *    while the state was empty: Save session wrote no detections and Export said "Complete
+ *    intrinsics and extrinsics first.". Now the screen after loading a file over the calibrated
+ *    session (with a frame excluded from extrinsics) must be the screen after loading it into a
+ *    page that only has the videos open: every stage status, result section, exclusion count,
+ *    the TOML preview, the Compute / Save / Export buttons and the forms (the board form only when
+ *    the file has a board: otherwise it stays each page's own). No page error or console error
+ *    (an event handler that throws logs one).
  *
  * Run: python3 server.py <port> &  BASE=http://localhost:<port> node tests/e2e/restored-session-matches-screen.mjs
  * Without BASE, starts `python3 server.py` on a free port. Env: HEADFUL=1.
@@ -69,6 +80,23 @@ const sessionJson = (page) => page.evaluate(async () => {
     const { serializeSession } = await import('./import-export/session-save.js');
     return JSON.parse(JSON.stringify(serializeSession(window.__calibrat3.state)));
 });
+/** What the screen shows of the session: every stage's status, sections, buttons, forms and the TOML preview. */
+const screenOf = (page) => page.evaluate(() => {
+    const $ = (id) => document.getElementById(id);
+    const val = (id) => ($(id).type === 'checkbox' ? String($(id).checked) : $(id).value);
+    const shown = (id) => $(id).style.display !== 'none';
+    return {
+        stages: [1, 2, 3, 4, 5].map(i => `${$(`stage${i}Status`).textContent} (${$(`stage${i}Status`).className})`),
+        board: [...['boardX', 'boardY', 'squareLength', 'markerLength', 'arucoDict', 'boardPattern', 'boardPreset'].map(val), $('boardSource').textContent],
+        detection: ['fastDetectCheck', 'recoverMarkersCheck', 'minMarkers', 'minMarkerPerimeterRate', 'markerRefinement', 'adaptiveThreshWinSizeMax', 'referenceCamera'].map(val),
+        shown: ['detectionResults', 'intrinsicsResults', 'extrinsicsResults', 'refinedResults', 'sbaPanel', 'sbaResult', 'revertSbaBtn', 'clearIntrinsicsExclusionsBtn', 'clearExtrinsicsExclusionsBtn'].filter(shown),
+        enabled: ['computeIntrinsicsBtn', 'computeExtrinsicsBtn', 'runSbaBtn', 'exportTomlBtn', 'exportSbaJsonBtn', 'saveSessionBtn'].filter(id => !$(id).disabled),
+        detections: shown('detectionResults') ? `${$('detectionSummary').textContent} | ${$('tableCount').textContent}` : '',
+        intrinsics: shown('intrinsicsResults') ? $('intrinsicsTableBody').textContent : '',
+        exclusions: [$('intrinsicsExclusionInfo').textContent, $('extrinsicsExclusionInfo').textContent],
+        toml: $('tomlPreview').textContent.split('\n').filter(l => !l.startsWith('# Generated')).join('\n'),
+    };
+});
 async function loadSessionFile(page, json) {
     await page.evaluate(() => { window.__calibrat3.loaded = window.__calibrat3.state.thumbnails; });
     await page.setInputFiles('#sessionInput', { name: 'colleague.calibrat3.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(json)) });
@@ -102,6 +130,45 @@ try {
         }
         if (page.pageErrors.length) fail(`1. page errors: ${page.pageErrors.join(' | ')}`);
         await page.close();
+    }
+
+    // ---- 2. the screen after a load is drawn from the file alone, whatever it showed before
+    {
+        let calibrated = await samplePage();
+        const mine = await sessionJson(calibrated);
+        const header = { app: mine.app, version: mine.version, session: mine.session };
+        const frames = mine.detections.frames.map(f => f.frame);
+        const FILES = [
+            ['only the header', header],
+            ['detections with exclusions, no calibration', { ...header, board: mine.board, detectionOptions: mine.detectionOptions, sampledFrames: mine.sampledFrames, detections: mine.detections,
+                exclusions: { intrinsics: frames.slice(2, 4), extrinsics: frames.slice(5, 6) } }],
+            ['detections and intrinsics, no extrinsics', { ...mine, extrinsics: [], extrinsicsMeta: null, sba: null }],
+            ['the whole session', mine],
+        ];
+        for (const [label, file] of FILES) {
+            const page = calibrated || await samplePage();
+            calibrated = null;
+            const fresh = await samplePage({ calibrate: false });
+            try {
+                // The open session also has a frame excluded from extrinsics (X on the frame shown).
+                await page.click('#excludeCurrentBtn');
+                await page.waitForFunction(() => window.__calibrat3.state.exclusions.extrinsics.size === 1, null, { timeout: 10000 });
+                const banners = [await loadSessionFile(page, file), await loadSessionFile(fresh, file)];
+                if (banners.some(Boolean)) { fail(`2. ${label}: the file was refused: "${banners.filter(Boolean).join('" / "')}"`); continue; }
+                const [over, alone] = [await screenOf(page), await screenOf(fresh)];
+                // A file without a board keeps each page's own board form (the calibrated page's pattern probe set Auto to Current).
+                const differ = Object.keys(alone).filter(k => (k !== 'board' || file.board) && JSON.stringify(over[k]) !== JSON.stringify(alone[k]));
+                const errors = [...page.pageErrors, ...fresh.pageErrors];
+                if (differ.length) fail(`2. ${label}: loaded over the calibrated session, the screen differs from the same file loaded with only the videos open:\n${differ.map(k => `    ${k}: ${JSON.stringify(over[k]).slice(0, 300)}\n    ${' '.repeat(k.length)}  vs ${JSON.stringify(alone[k]).slice(0, 300)}`).join('\n')}`);
+                else if (errors.length) fail(`2. ${label}: page errors: ${errors.join(' | ')}`);
+                else step(`ok   2. ${label}: the screen is the file's (stages: ${alone.stages.slice(1).map(t => t.replace(/ \(.*\)$/, '')).join(' / ')}; Save session ${alone.enabled.includes('saveSessionBtn') ? 'on' : 'off'})`);
+            } catch (e) {
+                fail(`2. ${label}: ${e.message}`);
+            } finally {
+                await page.close();
+                await fresh.close();
+            }
+        }
     }
 } catch (e) {
     failures.push(`test: ${e.message}`);
