@@ -553,8 +553,8 @@ function buildTableColumns() {
 
 export function renderResults() {
     const store = state.detections;
+    $('detectionResults').style.display = store ? '' : 'none';
     if (!store) return;
-    $('detectionResults').style.display = '';
     const frames = store.frames();
     const maxCorners = numCorners(state.board);
     strip.setData({

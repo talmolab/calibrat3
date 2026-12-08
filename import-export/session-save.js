@@ -11,7 +11,8 @@
  * session is applied if the view names match.
  */
 
-import { DetectionStore, b64FromTyped, typedFromB64 } from '../calib/detection-store.js';
+import { DetectionStore, b64FromTyped, typedFromB64, frameNumber } from '../calib/detection-store.js';
+import { normalizeBoard } from '../calib/board.js';
 import { normalizeDetectionOptions } from '../calib/detection-options.js';
 import { shortenNames } from '../loading/folder-loader.js';
 
@@ -49,12 +50,15 @@ export function validateSession(saved, state) {
     const problems = [];
     if (saved.app !== 'calibrat3') problems.push('Not a calibrat3 session file');
     if (saved.version !== SESSION_FORMAT_VERSION) problems.push(`Unsupported session version ${saved.version}`);
-    const savedNames = (saved.session?.views || []).map(v => v.name);
+    const savedViews = saved.session?.views;
+    const viewsOk = Array.isArray(savedViews) && savedViews.every(v => v && typeof v === 'object' && typeof v.name === 'string');
+    if (!viewsOk) problems.push('session.views: not a list of named views');
+    const savedNames = (viewsOk ? savedViews : []).map(v => v.name);
     const names = state.views.map(v => v.name);
     // Accept sessions saved before/after view-name shortening (file stems vs short names).
     const same = savedNames.join('|') === names.join('|') || shortenNames(savedNames).join('|') === shortenNames(names).join('|');
     if (!same) problems.push(`View names differ: saved [${savedNames.join(', ')}] vs open [${names.join(', ')}]`);
-    saved.session?.views?.forEach((sv, i) => {
+    (viewsOk ? savedViews : []).forEach((sv, i) => {
         const v = state.views[i];
         if (v && (v.info.width !== sv.width || v.info.height !== sv.height)) problems.push(`${sv.name}: size ${sv.width}x${sv.height} saved vs ${v.info.width}x${v.info.height} open`);
     });
@@ -69,36 +73,164 @@ export function validateSession(saved, state) {
 
 /**
  * Apply a saved session to state (views must already be open and validated).
- * Every part of the file is decoded before `state` is touched: a part that cannot be decoded
- * (damaged base64, a list that is not one) throws with nothing changed, never half applied.
+ * Every part of the file is decoded and checked before `state` is touched: a part that cannot be
+ * decoded or is not the shape serializeSession writes (damaged base64, a list that is not one, a
+ * camera without its matrix) throws an Error naming the part, with nothing changed, never half
+ * applied. A part that passes can be drawn, saved and exported. Frame numbers (detections, sampled
+ * frames, exclusions) come out as numbers: "12" is read as 12, "12.5" refuses the file. A part
+ * the file leaves out restores empty, except the board, which stays as it is (as the Detection
+ * settings panel does for a file without settings).
  */
 export function restoreSession(saved, state) {
-    const TYPES = { Int32Array, Float32Array, Float64Array, Uint8Array, Uint16Array };
-    const untyped = (t) => t ? typedFromB64(t.b64, TYPES[t.t] || Float64Array) : null;
-    const board = { ...saved.board };
-    const detections = saved.detections ? DetectionStore.fromJSON(saved.detections) : null;
-    const exclIntrinsics = new Set(saved.exclusions?.intrinsics || []);
-    const exclExtrinsics = new Set(saved.exclusions?.extrinsics || []);
-    const intrinsics = (saved.intrinsics || []).map(r => r ? {
-        ...r,
-        perFrame: r.perFrame ? { frames: untyped(r.perFrame.frames), errors: untyped(r.perFrame.errors), rvecs: untyped(r.perFrame.rvecs), tvecs: untyped(r.perFrame.tvecs), used: untyped(r.perFrame.used), counts: untyped(r.perFrame.counts) } : null,
-    } : null);
-    const extrinsicsMeta = saved.extrinsicsMeta ? { ...saved.extrinsicsMeta, relativePoses: new Map(saved.extrinsicsMeta.relativePoses) } : null;
-    // Everything decoded: only plain assignments from here on.
+    const n = state.views.length, names = state.views.map(v => v.name);
+    const has = (key) => saved[key] !== undefined && saved[key] !== null;
+    const board = has('board') ? part('board', () => normalizeBoard(object(saved.board))) : state.board;
+    const detectionOptions = has('detectionOptions') ? part('detectionOptions', () => normalizeDetectionOptions(object(saved.detectionOptions))) : null;
+    const sampledFrames = has('sampledFrames') ? part('sampledFrames', () => list(saved.sampledFrames).map(frameNumber)) : [];
+    const detections = has('detections') ? part('detections', () => {
+        const store = DetectionStore.fromJSON(object(saved.detections));
+        if (store.numViews !== n) throw new Error(`${store.numViews} cameras, the session has ${n}`);
+        return store;
+    }) : null;
+    const [exclIntrinsics, exclExtrinsics] = part('exclusions', () => {
+        const e = has('exclusions') ? object(saved.exclusions) : {};
+        return ['intrinsics', 'extrinsics'].map(k => new Set(e[k] == null ? [] : part(k, () => list(e[k]).map(frameNumber))));
+    });
+    const referenceView = has('referenceView') ? part('referenceView', () => viewIndex(saved.referenceView, null, n)) : 0;
+    const intrinsics = has('intrinsics') ? part('intrinsics', () => perView(saved.intrinsics, n).map((r, i) => (r === null ? null : intrinsicsRecord(r, names[i])))) : [];
+    const extrinsics = has('extrinsics') ? part('extrinsics', () => perView(saved.extrinsics, n).map((e, i) => (e === null ? null : extrinsicsRecord(e, names[i], n)))) : [];
+    const extrinsicsMeta = has('extrinsicsMeta') ? part('extrinsicsMeta', () => {
+        const m = object(saved.extrinsicsMeta);
+        const poses = m.relativePoses == null ? [] : list(m.relativePoses, 'relativePoses');
+        poses.forEach((p, i) => {
+            if (typeof list(p, `relativePoses[${i}]`, 2)[0] !== 'string') throw new Error(`relativePoses[${i}]: not a [camera pair, pose] pair`);
+            object(p[1], `relativePoses[${i}][1]`);
+        });
+        return { ...m, relativePoses: new Map(poses) };
+    }) : null;
+    const sbaResult = has('sba') ? part('sba', () => {
+        const s = object(saved.sba);
+        return { config: object(s.config, 'config'), meta: object(s.meta, 'meta'), result: object(s.result, 'result') };
+    }) : null;
+    // Everything decoded and checked: only plain assignments from here on.
     state.board = board;
-    state.detectionOptions = saved.detectionOptions || null;   // sessions saved before the settings existed: null = defaults
-    state.sampledFrames = saved.sampledFrames || [];
+    state.detectionOptions = detectionOptions;   // sessions saved before the settings existed: null = defaults
+    state.sampledFrames = sampledFrames;
     state.detections = detections;
     state.exclusions.intrinsics = exclIntrinsics;
     state.exclusions.extrinsics = exclExtrinsics;
-    state.referenceView = saved.referenceView ?? 0;
+    state.referenceView = referenceView;
     state.intrinsics = intrinsics;
-    state.extrinsics = saved.extrinsics || [];
+    state.extrinsics = extrinsics;
     state.extrinsicsMeta = extrinsicsMeta;
-    state.sbaResult = saved.sba ? { config: saved.sba.config, meta: saved.sba.meta, result: saved.sba.result } : null;
+    state.sbaResult = sbaResult;
     state.reproj = null;
     state.reprojByFrame = new Map();
     state.thumbnails = new Map();
+}
+
+// ---- checking a session file's parts (restoreSession) -------------------------------------
+
+/** Decode one part of a session file; any error, a decoder's own included, names the part. */
+function part(name, decode) {
+    try { return decode(); }
+    catch (e) { throw new Error(`${name}: ${e.message}`); }
+}
+
+const at = (what, text) => (what ? `${what}: ${text}` : text);
+
+function kind(v) {
+    if (v === undefined) return 'missing';
+    if (v === null) return 'null';
+    if (Array.isArray(v)) return 'a list';
+    if (typeof v === 'object') return 'an object';
+    return JSON.stringify(v).slice(0, 40);
+}
+
+function object(v, what) {
+    if (v === null || typeof v !== 'object' || Array.isArray(v)) throw new Error(at(what, `not an object (${kind(v)})`));
+    return v;
+}
+
+function list(v, what, length) {
+    if (!Array.isArray(v)) throw new Error(at(what, `not a list (${kind(v)})`));
+    if (length !== undefined && v.length !== length) throw new Error(at(what, `${v.length} entries, not ${length}`));
+    return v;
+}
+
+function number(v, what) {
+    if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(at(what, `not a number (${kind(v)})`));
+    return v;
+}
+
+function numbers(v, what, length) {
+    list(v, what, length).forEach((x, i) => number(x, `${what}[${i}]`));
+    return v;
+}
+
+function matrix3(v, what) {
+    list(v, what, 3).forEach((row, i) => numbers(row, `${what}[${i}]`, 3));
+    return v;
+}
+
+function viewIndex(v, what, nViews) {
+    if (!Number.isInteger(v) || v < 0 || v >= nViews) throw new Error(at(what, `not a camera index from 0 to ${nViews - 1} (${kind(v)})`));
+    return v;
+}
+
+/** A per-camera list: at most one entry per open view. */
+function perView(v, nViews) {
+    if (list(v).length > nViews) throw new Error(`${v.length} cameras, the session has ${nViews}`);
+    return v;
+}
+
+const TYPES = { Int32Array, Float32Array, Float64Array, Uint8Array, Uint16Array };
+
+function typedArray(t, what) {
+    if (t === undefined || t === null) return null;
+    if (typeof object(t, what).b64 !== 'string') throw new Error(`${what}: no data`);
+    return typedFromB64(t.b64, TYPES[t.t] || Float64Array);
+}
+
+// What the intrinsics table, the overlays and the exports read from a camera's intrinsics.
+const INTRINSICS_NUMBERS = ['fx', 'fy', 'cx', 'cy', 'k1', 'k2', 'p1', 'p2', 'k3', 'rmsError', 'coverage', 'framesUsed', 'framesValid'];
+const PER_FRAME = [['frames', 1], ['errors', 1], ['rvecs', 3], ['tvecs', 3], ['used', 1], ['counts', 1]];   // values per frame
+
+/** One camera's intrinsics, with its per-frame arrays decoded. */
+function intrinsicsRecord(r, view) {
+    object(r, view);
+    object(r.imageSize, `${view}: imageSize`);
+    number(r.imageSize.width, `${view}: imageSize.width`);
+    number(r.imageSize.height, `${view}: imageSize.height`);
+    matrix3(r.K, `${view}: K`);
+    numbers(r.dist, `${view}: dist`);
+    for (const k of INTRINSICS_NUMBERS) number(r[k], `${view}: ${k}`);
+    const pf = object(r.perFrame, `${view}: perFrame`);
+    const perFrame = {};
+    for (const [k] of PER_FRAME) perFrame[k] = typedArray(pf[k], `${view}: perFrame.${k}`);
+    const frames = perFrame.frames;
+    if (!frames) throw new Error(`${view}: perFrame.frames: missing`);
+    for (const [k, per] of PER_FRAME.slice(1)) {
+        const a = perFrame[k];
+        if (a === null ? k !== 'counts' : a.length !== per * frames.length) throw new Error(`${view}: perFrame.${k}: ${a ? a.length : 'no'} values for ${frames.length} frames`);
+    }
+    for (let i = 1; i < frames.length; i++) if (!(frames[i] > frames[i - 1])) throw new Error(`${view}: perFrame.frames: not in increasing order`);
+    return { ...r, perFrame };
+}
+
+/** One camera's extrinsics: a pose, or the error that left the camera without one. */
+function extrinsicsRecord(e, view, nViews) {
+    object(e, view);
+    if (e.error) {
+        if (typeof e.error !== 'string') throw new Error(`${view}: error: not a text (${kind(e.error)})`);
+        return e;
+    }
+    matrix3(e.R, `${view}: R`);
+    numbers(e.rvec, `${view}: rvec`, 3);
+    numbers(e.tvec, `${view}: tvec`, 3);
+    if (e.chain !== undefined && e.chain !== null) list(e.chain, `${view}: chain`).forEach((v, i) => viewIndex(v, `${view}: chain[${i}]`, nViews));
+    if (e.pairStd !== undefined && e.pairStd !== null) number(e.pairStd, `${view}: pairStd`);
+    return e;
 }
 
 /**

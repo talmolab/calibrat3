@@ -83,5 +83,5 @@ export function updateTomlPreview() {
     setEnabled('exportSbaJsonBtn', state.intrinsics.some(Boolean));
     setEnabled('saveSessionBtn', !!state.detections);
     if (toml) { pre.textContent = toml; pre.classList.remove('muted'); if (ready) setStageStatus('stage5', 'Ready', ''); }
-    else { pre.textContent = '# Complete intrinsics and extrinsics to generate the TOML'; pre.classList.add('muted'); }
+    else { pre.textContent = '# Complete intrinsics and extrinsics to generate the TOML'; pre.classList.add('muted'); setStageStatus('stage5', 'Waiting for calibration'); }
 }
