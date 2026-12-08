@@ -25,21 +25,27 @@ export class CalibWorker {
         this._ready = null;
     }
 
+    /** Spawn the workers. Idempotent; a pool that fails to start is dropped, so the next call starts it again. */
     init() {
         if (this._ready) return this._ready;
         const t0 = performance.now();
-        this._ready = Promise.all(Array.from({ length: this.size }, (_, i) => this._spawn(i))).then(() => {
+        const ready = Promise.all(Array.from({ length: this.size }, (_, i) => this._spawn(i))).then(() => {
             this.log(`Calibration worker pool ready (${this.size} worker${this.size > 1 ? 's' : ''}: OpenCV + calib modules) in ${(performance.now() - t0).toFixed(0)} ms`, 'success');
         });
-        return this._ready;
+        this._ready = ready;
+        // Runs before any caller sees the failure: a cached rejection would fail every later
+        // resize and calibration request for good.
+        ready.catch(() => { if (this._ready === ready) this.terminate(); });
+        return ready;
     }
 
     /** Change worker count while idle; 0 restores automatic sizing. */
     async resize(size) {
         if (!Number.isSafeInteger(size) || size < 0) throw new Error('Worker count must be a nonnegative integer');
         const nextSize = size || this.autoSize;
-        await this.init();
-        if (nextSize === this.size) return;
+        // Let a pool that is starting finish; one that failed is gone and starts at the new size.
+        await this._ready?.catch(() => {});
+        if (this._ready && nextSize === this.size) return;
         if (this.pending.size) throw new Error('Cannot resize workers during calibration');
         this.terminate();
         this.size = nextSize;

@@ -270,7 +270,9 @@ marker's 4 corners (board identification); takes `image` or `gray` too.
 `DetectorPool({size, log})` — `init`, `configure(board, options)` (options checked by
 calib/detection-options; settles once every worker has answered, and after one fails no board
 counts as configured, so the earlier settings are rebuilt when asked for again), `resize(n)`
-(idle only; 0 = Auto, `autoSize`), `detect({frame, view, image | gray, width, height,
+(idle only; 0 = Auto, `autoSize`; a pool that failed to start, e.g. a worker script that did not
+load, is dropped, so the next `resize`, `init` or `configure` starts it again at the count asked
+for), `detect({frame, view, image | gray, width, height,
 wantThumb})` → Promise, `markers({frame, view, image | gray, width, height, dictNames, enough})`
 → Promise (no configure needed), least-loaded dispatch, `stats`, `terminate`.
 
@@ -282,6 +284,7 @@ Requests: `intrinsics`, `extrinsics`, `reprojection`, `sba`, `ping`; replies `pr
 ### loading/calib-client.js
 `CalibWorker({log, size, onBusyChange})` — a small pool (default `min(4, cores-2)`) so per-camera
 intrinsics run in parallel; `init`, `resize` (0 = Auto), `request(type, payload, {onProgress})`, `terminate`.
+A pool that failed to start is dropped, so the next `resize`, `init` or `request` starts it again.
 
 ### loading/folder-loader.js
 `buildSession(entries)` (flat / nested layouts, board.toml discovery),
