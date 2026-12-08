@@ -174,7 +174,8 @@ Imports: app-state, loading/video, log-panel, stages, overlays, events.
 `startWorkers`, `setDetectionWorkersBusy`, `waitForDetectionWorkers` — top-bar
 Auto/manual worker counts, initialization, idle resizing, status and busy locks.
 Imports: app-state, stages, log-panel, loading/detect-pool, loading/calib-client.
-Manual counts are not remembered across page loads.
+Manual counts are not remembered across page loads. Text the field cannot parse ("3e",
+`validity.badInput`) is refused with a message like any other bad count, never read as Auto.
 
 ### ui/overlays.js
 `drawAllOverlays(frame)` — detections (green), intrinsic reprojection (red X, via
