@@ -51,4 +51,46 @@ test('after a board the workers cannot build, the previous board detects as befo
     }
 });
 
+test('workers that could not load start again on the next resize or detection', async () => {
+    if (!haveFfmpeg) return;
+    installWebWorker();
+    const file = path.resolve('sample_session', 'top.mp4');
+    const info = await probeVideo(file);
+    const gray = await grayFrameAt(file, 0, { width: info.width, height: info.height });
+    assert.ok(gray, 'could not decode a frame of sample_session/top.mp4');
+    const starts = [];   // what the pool reports to the app's top bar (onReady), start by start
+    const pool = new DetectorPool({ size: 1, onReady: (ok) => starts.push(ok) });
+    const detect = () => pool.detect({ frame: 0, view: 0, gray: gray.slice(), width: info.width, height: info.height });
+    // The worker script is out of reach for a while, as when the app's server stops or the network drops.
+    const script = pool.workerUrl;
+    const gone = new URL('./no-such-detect-worker.js', script);
+    try {
+        await pool.configure(BOARD, {});
+        const before = await detect();
+        assert.ok(before.ids.length > 0, 'the sample frame shows the board');
+
+        pool.workerUrl = gone;
+        await assert.rejects(pool.resize(2), 'workers whose script does not load');
+        pool.workerUrl = script;
+        try { await pool.resize(3); }
+        catch (e) { assert.fail(`with the script back, a new worker count still fails: ${e.message}`); }
+        assert.equal(pool.workers.length, 3, 'the count asked for once the script is back');
+        await pool.configure(BOARD, {});
+        assert.deepEqual((await detect()).ids, before.ids, 'after the resize: same corner ids');
+
+        // Detection itself (configure starts the pool) retries the count that failed.
+        pool.workerUrl = gone;
+        await assert.rejects(pool.resize(1), 'workers whose script does not load');
+        pool.workerUrl = script;
+        try { await pool.configure(BOARD, {}); }
+        catch (e) { assert.fail(`with the script back, detection still fails: ${e.message}`); }
+        assert.equal(pool.workers.length, 1, 'the count that failed to start');
+        assert.deepEqual((await detect()).ids, before.ids, 'after the retry: same corner ids');
+        // The top bar shows "Workers: failed" until a start reports ready, also one a detection made.
+        assert.deepEqual(starts, [true, false, true, false, true], 'each start reported: ready, failed (2), ready (3), failed (1), ready (the detection\'s retry)');
+    } finally {
+        pool.terminate();
+    }
+});
+
 await run();

@@ -10,7 +10,9 @@ import { normalizeDetectionOptions, detectorKey } from '../calib/detection-optio
 
 export class DetectorPool {
     /**
-     * @param {{size?:number, workerUrl?:string|URL, log?:Function}} [opts]
+     * @param {{size?:number, workerUrl?:string|URL, log?:Function, onReady?:(ok:boolean)=>void}} [opts]
+     *   onReady: called each time a start of the workers settles (true: ready, false: failed),
+     *   whoever started it: a resize, a configure or a detection.
      */
     constructor(opts = {}) {
         const hw = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
@@ -19,6 +21,7 @@ export class DetectorPool {
         this.size = Math.max(1, opts.size ?? this.autoSize);
         this.workerUrl = opts.workerUrl || new URL('./detect-worker.js', import.meta.url);
         this.log = opts.log || (() => {});
+        this.onReady = opts.onReady || (() => {});
         this.workers = [];
         this.pending = new Map();   // requestId -> {resolve, reject, workerIdx}
         this.inFlight = [];
@@ -28,10 +31,13 @@ export class DetectorPool {
         this._readyPromise = null;
     }
 
-    /** Spawn workers and wait for their OpenCV runtimes. Idempotent. */
+    /**
+     * Spawn workers and wait for their OpenCV runtimes. Idempotent. A pool that fails to start
+     * (a worker script that did not load) is dropped, so the next call starts it again.
+     */
     init() {
         if (this._readyPromise) return this._readyPromise;
-        this._readyPromise = (async () => {
+        const ready = (async () => {
             const t0 = performance.now();
             const readies = [];
             for (let i = 0; i < this.size; i++) {
@@ -52,7 +58,12 @@ export class DetectorPool {
             await Promise.all(readies);
             this.log(`Detection pool ready: ${this.size} worker(s), OpenCV initialized in ${(performance.now() - t0).toFixed(0)} ms`, 'success');
         })();
-        return this._readyPromise;
+        this._readyPromise = ready;
+        // Runs before any caller sees the outcome: a cached rejection would fail every later
+        // resize, configure and detection for good. A start that a resize replaced says nothing.
+        ready.then(() => { if (this._readyPromise === ready) this.onReady(true); },
+            () => { if (this._readyPromise === ready) { this.terminate(); this.onReady(false); } });
+        return ready;
     }
 
     get totalInFlight() { return this.inFlight.reduce((a, b) => a + b, 0); }
@@ -61,8 +72,9 @@ export class DetectorPool {
     async resize(size) {
         if (!Number.isSafeInteger(size) || size < 0) throw new Error('Worker count must be a nonnegative integer');
         const nextSize = size || this.autoSize;
-        await this.init();
-        if (nextSize === this.size) return;
+        // Let a pool that is starting finish; one that failed is gone and starts at the new size.
+        await this._readyPromise?.catch(() => {});
+        if (this._readyPromise && nextSize === this.size) return;
         if (this.pending.size) throw new Error('Cannot resize workers during detection');
         this.terminate();
         this.size = nextSize;
