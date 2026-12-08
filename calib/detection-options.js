@@ -28,6 +28,14 @@
  *    adaptive-threshold window; windows go 3, 13, 23, ... up to it, one thresholding pass
  *    each. 1000 takes ~50x the default's time per frame; far larger values take minutes
  *    per frame, crash OpenCV.js or overflow its int.
+ *  - cellMargin (DetectorParameters.perspectiveRemoveIgnoredMarginPerCell, 0 to 0.49): the
+ *    fraction of each marker cell ignored at its edge when the marker's bits are read.
+ *    OpenCV samples 4 px per cell and truncates the margin to whole pixels, so 0.13 (default)
+ *    and anything below 0.25 read the whole cell, and 0.25-0.49 read only its centre 2x2 px:
+ *    on an overexposed board, where white bits bleed into their neighbours, that recovers the
+ *    markers (calib/glare.js).
+ *  - highlightGamma (0.2 to 5, 1 = off): the image used to FIND markers is mapped through
+ *    pixel^gamma first, darkening highlights; corners are still located on the original image.
  */
 
 export const DETECTION_DEFAULTS = Object.freeze({
@@ -37,6 +45,8 @@ export const DETECTION_DEFAULTS = Object.freeze({
     minMarkerPerimeterRate: 0.03,
     markerRefinement: 'subpixel',
     adaptiveThreshWinSizeMax: 23,
+    cellMargin: 0.13,
+    highlightGamma: 1,
 });
 
 export const MARKER_REFINEMENTS = Object.freeze(['subpixel', 'none']);
@@ -56,6 +66,8 @@ export function normalizeDetectionOptions(o = {}) {
         minMarkerPerimeterRate: num('minMarkerPerimeterRate'),
         markerRefinement: given('markerRefinement') ? String(o.markerRefinement) : d.markerRefinement,
         adaptiveThreshWinSizeMax: num('adaptiveThreshWinSizeMax'),
+        cellMargin: num('cellMargin'),
+        highlightGamma: num('highlightGamma'),
     };
     if (!Number.isInteger(out.minMarkers) || out.minMarkers < 1 || out.minMarkers > 2) {
         throw new Error(`Min adjacent markers must be 1 or 2 (got ${o.minMarkers})`);
@@ -69,13 +81,19 @@ export function normalizeDetectionOptions(o = {}) {
     if (!Number.isInteger(out.adaptiveThreshWinSizeMax) || out.adaptiveThreshWinSizeMax < 3 || out.adaptiveThreshWinSizeMax > 1000) {
         throw new Error(`Max threshold window must be an integer from 3 to 1000 px (got ${o.adaptiveThreshWinSizeMax})`);
     }
+    if (!Number.isFinite(out.cellMargin) || out.cellMargin < 0 || out.cellMargin > 0.49) {
+        throw new Error(`Cell margin must be a number from 0 to 0.49 (got ${o.cellMargin})`);
+    }
+    if (!Number.isFinite(out.highlightGamma) || out.highlightGamma < 0.2 || out.highlightGamma > 5) {
+        throw new Error(`Highlight gamma must be a number from 0.2 to 5 (got ${o.highlightGamma})`);
+    }
     return out;
 }
 
 /** Stable key of the settings that build the detectors (fastMarkers is read per frame). */
 export function detectorKey(o) {
     const n = normalizeDetectionOptions(o);
-    return `minMarkers=${n.minMarkers}|recover=${n.recoverMarkers}|minPerimeter=${n.minMarkerPerimeterRate}|refinement=${n.markerRefinement}|thresholdMax=${n.adaptiveThreshWinSizeMax}`;
+    return `minMarkers=${n.minMarkers}|recover=${n.recoverMarkers}|minPerimeter=${n.minMarkerPerimeterRate}|refinement=${n.markerRefinement}|thresholdMax=${n.adaptiveThreshWinSizeMax}|cellMargin=${n.cellMargin}|gamma=${n.highlightGamma}`;
 }
 
 /** The settings that differ from DETECTION_DEFAULTS, e.g. {minMarkers: 1}. */
@@ -96,5 +114,7 @@ export function describeDetectionOptions(o) {
     if ('minMarkerPerimeterRate' in c) parts.push(`min marker size ${c.minMarkerPerimeterRate}`);
     if ('markerRefinement' in c) parts.push(`marker corner refinement ${c.markerRefinement}`);
     if ('adaptiveThreshWinSizeMax' in c) parts.push(`max threshold window ${c.adaptiveThreshWinSizeMax} px`);
+    if ('cellMargin' in c) parts.push(`cell margin ${c.cellMargin}`);
+    if ('highlightGamma' in c) parts.push(`highlight gamma ${c.highlightGamma}`);
     return parts.length ? parts.join(', ') : 'defaults';
 }

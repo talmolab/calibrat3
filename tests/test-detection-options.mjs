@@ -7,6 +7,7 @@ test('defaults are the detector as it was before the settings existed (OpenCV de
     assert.deepEqual(normalizeDetectionOptions({}), {
         fastMarkers: false, minMarkers: 2, recoverMarkers: false,
         minMarkerPerimeterRate: 0.03, markerRefinement: 'subpixel', adaptiveThreshWinSizeMax: 23,
+        cellMargin: 0.13, highlightGamma: 1,
     });
     assert.deepEqual(normalizeDetectionOptions(), { ...DETECTION_DEFAULTS });
     assert.equal(describeDetectionOptions({}), 'defaults');
@@ -58,7 +59,7 @@ test('detectorKey: same settings, same key; any detector setting changes it; fas
     const base = detectorKey({});
     assert.equal(detectorKey({ minMarkers: '2' }), base);
     assert.equal(detectorKey({ fastMarkers: true }), base);
-    for (const o of [{ minMarkers: 1 }, { recoverMarkers: true }, { minMarkerPerimeterRate: 0.02 }, { markerRefinement: 'none' }, { adaptiveThreshWinSizeMax: 33 }]) {
+    for (const o of [{ minMarkers: 1 }, { recoverMarkers: true }, { minMarkerPerimeterRate: 0.02 }, { markerRefinement: 'none' }, { adaptiveThreshWinSizeMax: 33 }, { cellMargin: 0.3 }, { highlightGamma: 2 }]) {
         assert.ok(detectorKey(o) !== base, JSON.stringify(o));
     }
 });

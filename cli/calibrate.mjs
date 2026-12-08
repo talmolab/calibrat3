@@ -34,6 +34,7 @@ import { CALIBIO_PRESETS, presetById, presetBoard, presetForBoard } from '../cal
 import { identifyCalibioBoard, AUTO_SEARCH, sizeAmbiguityText } from '../calib/board-identify.js';
 import { stridedFrames, parseFrameList } from '../calib/frame-selection.js';
 import { normalizeDetectionOptions, describeDetectionOptions, MARKER_REFINEMENTS } from '../calib/detection-options.js';
+import { GLARE_LEVELS, glareLevel } from '../calib/glare.js';
 import { distortionFlags, intrinsicsSamples } from '../calib/intrinsics.js';
 import { boardMotionScores, framesAboveMotion, motionSummary } from '../calib/motion.js';
 import { refineCalibration, sbaResultRecord, reevaluatePerFrame, DEFAULT_REFINE_OPTIONS, fmtMs } from '../calib/refine.js';
@@ -98,6 +99,15 @@ before these settings existed):
                               subpixel; ChArUco corners are always refined)
   --max-threshold-window PX   largest adaptive-threshold window, px, integer 3 to 1000 (default
                               23, OpenCV's; windows go 3, 13, 23, ...)
+  --cell-margin R             fraction of each marker cell ignored at its edge when its bits are
+                              read, 0 to 0.49 (default 0.13, OpenCV's); 0.25-0.49 read only the
+                              cell centre, which recovers markers on an overexposed board
+  --highlight-gamma G         darken highlights (pixel^G) on the image markers are searched on,
+                              0.2 to 5 (default 1 = off); corners stay on the original image
+  --glare LEVEL               off | light | medium | strong | max: the app's Glare handling
+                              ladder (light = --cell-margin 0.3; medium adds --marker-recovery;
+                              strong adds --highlight-gamma 2; max adds --min-markers 1).
+                              Explicit flags above win over the level
 
 Intrinsics (stage 3):
   --min-corners N             min corners per frame (default 6)
@@ -142,6 +152,7 @@ const OPTIONS = {
     target: { type: 'string' }, 'all-frames': { type: 'boolean' }, frames: { type: 'string' }, 'fast-markers': { type: 'boolean' },
     'min-markers': { type: 'string' }, 'marker-recovery': { type: 'boolean' }, 'min-marker-size': { type: 'string' },
     'marker-refinement': { type: 'string' }, 'max-threshold-window': { type: 'string' },
+    'cell-margin': { type: 'string' }, 'highlight-gamma': { type: 'string' }, glare: { type: 'string' },
     'board-x': { type: 'string' }, 'board-y': { type: 'string' }, square: { type: 'string' }, marker: { type: 'string' },
     dict: { type: 'string' }, 'board-pattern': { type: 'string' }, board: { type: 'string' }, 'list-boards': { type: 'boolean' },
     'min-corners': { type: 'string' }, 'max-calib-frames': { type: 'string' }, 'dist-model': { type: 'string' },
@@ -175,17 +186,23 @@ function log(msg, level = 'info') {
 function detectionArgs(a) {
     const given = (k) => a[k] !== undefined;
     if (given('marker-refinement')) choiceArg(a['marker-refinement'], 'marker-refinement', undefined, MARKER_REFINEMENTS);
+    if (given('glare')) choiceArg(a.glare, 'glare', undefined, GLARE_LEVELS.map(l => l.id));
+    // --glare sets four settings; a flag given explicitly wins over it.
+    const base = given('glare') ? glareLevel(a.glare) : {};
+    const flagOr = (flag, key, value) => (given(flag) ? value : base[key]);
     try {
         return normalizeDetectionOptions({
             fastMarkers: !!a['fast-markers'],
-            minMarkers: a['min-markers'],
-            recoverMarkers: !!a['marker-recovery'],
+            minMarkers: flagOr('min-markers', 'minMarkers', a['min-markers']),
+            recoverMarkers: flagOr('marker-recovery', 'recoverMarkers', !!a['marker-recovery']),
             minMarkerPerimeterRate: a['min-marker-size'],
             markerRefinement: a['marker-refinement'],
             adaptiveThreshWinSizeMax: a['max-threshold-window'],
+            cellMargin: flagOr('cell-margin', 'cellMargin', a['cell-margin']),
+            highlightGamma: flagOr('highlight-gamma', 'highlightGamma', a['highlight-gamma']),
         });
     } catch (e) {
-        const flag = { 'Min adjacent markers': '--min-markers', 'Minimum marker size': '--min-marker-size', 'Max threshold window': '--max-threshold-window' };
+        const flag = { 'Min adjacent markers': '--min-markers', 'Minimum marker size': '--min-marker-size', 'Max threshold window': '--max-threshold-window', 'Cell margin': '--cell-margin', 'Highlight gamma': '--highlight-gamma' };
         const k = Object.keys(flag).find(x => e.message.startsWith(x));
         throw new UsageError(k ? `${flag[k]}: ${e.message}` : e.message);
     }

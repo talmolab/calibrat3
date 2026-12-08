@@ -46,6 +46,12 @@ grid, scores, reason}`, `scoreGridsOnImage`, `markerSquares(rows, cols, legacy)`
 looked at: shared by the app and the command line), `sizeAmbiguityText(r)` (the "which size?"
 sentence of a size-ambiguous result; each caller adds how to pick). Imports: board-presets.
 
+### calib/glare.js
+The stage-2 "Glare handling" ladder: presets (off, light, medium, strong, max) over four
+settings of calib/detection-options.js (`cellMargin`, `recoverMarkers`, `highlightGamma`,
+`minMarkers`). Exports: `GLARE_KEYS`, `GLARE_LEVELS`, `glareLevel`, `applyGlareLevel`,
+`matchGlareLevel`. Imports: detection-options.
+
 ### calib/geometry.js
 Rotations/poses/projection in pure JS. Exports: `rodriguesToMatrix`, `matrixToRodrigues`,
 `matrixToQuaternion`, `quaternionToMatrix`, `quaternionToRodrigues`, `rodriguesToQuaternion`,
@@ -70,7 +76,8 @@ neighbour first); `pairFrames`, `edgeKey`, `pathToRoot`. Imports: none.
 The ChArUco detector settings shared by the app's Detection settings panel, the detect worker
 and the command line's flags: `fastMarkers`, `minMarkers` (CharucoParameters, 1 or 2),
 `recoverMarkers` (refineDetectedMarkers with the board), `minMarkerPerimeterRate`,
-`markerRefinement` (`subpixel` | `none`, marker corners only), `adaptiveThreshWinSizeMax` (3 to 1000 px).
+`markerRefinement` (`subpixel` | `none`, marker corners only), `adaptiveThreshWinSizeMax` (3 to 1000 px),
+`cellMargin` (perspectiveRemoveIgnoredMarginPerCell), `highlightGamma` (marker-search image).
 Exports: `DETECTION_DEFAULTS` (the detector as it was before the settings existed),
 `normalizeDetectionOptions` (fills defaults, reads numeric strings, throws naming the setting),
 `detectorKey` (cache key of what builds the detectors), `changedDetectionOptions`,
@@ -258,7 +265,8 @@ samples' when the header says 0. Exports: `readSampleTable`, `completeSamples`,
 ### loading/detect-worker.js  (classic worker)
 `importScripts` opencv.js; caches dictionary/board/detectors per board key and detector
 settings (`configure` options, calib/detection-options.js; optional marker recovery runs
-`refineDetectedMarkers` before `detectBoard`); `detect`
+`refineDetectedMarkers` before `detectBoard`; cell margin sets
+`perspectiveRemoveIgnoredMarginPerCell`; highlight gamma searches markers on a gamma-mapped copy); `detect`
 draws the transferred VideoFrame/ImageBitmap to an OffscreenCanvas, runs
 `detectMarkers` + `detectBoard`, optional JPEG thumbnail; replies with transferred
 typed arrays. A `detect` message with `gray` (Uint8Array luma, the command line's

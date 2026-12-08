@@ -7,7 +7,7 @@
  *
  * Protocol (all messages carry `type`):
  *   -> {type:'configure', board, options?:{fastMarkers, minMarkers, recoverMarkers,
- *          minMarkerPerimeterRate, markerRefinement, adaptiveThreshWinSizeMax}}
+ *          minMarkerPerimeterRate, markerRefinement, adaptiveThreshWinSizeMax, cellMargin, highlightGamma}}
  *          (calib/detection-options.js; missing values take its DETECTION_DEFAULTS)
  *   <- {type:'configured', key}
  *   -> {type:'detect', requestId, frame, view, image: VideoFrame|ImageBitmap, width, height,
@@ -99,7 +99,7 @@ function boardKey(b) { return `${b.boardX}x${b.boardY}|${b.squareLength}|${b.mar
 
 function dispose() {
     if (!det) return;
-    for (const k of ['charucoDetector', 'arucoDetector', 'charucoParams', 'refineParams', 'detectorParams', 'board', 'dictionary']) {
+    for (const k of ['charucoDetector', 'arucoDetector', 'charucoParams', 'refineParams', 'detectorParams', 'board', 'dictionary', 'gammaLut']) {
         try { det[k] && det[k].delete(); } catch (_) { /* */ }
     }
     det = null;
@@ -129,12 +129,21 @@ function configure(board, options) {
     detectorParams.adaptiveThreshWinSizeMax = o.adaptiveThreshWinSizeMax;
     // Marker corners only: ChArUco corners always get subpixel refinement in detectBoard.
     detectorParams.cornerRefinementMethod = o.markerRefinement === 'none' ? CV.CORNER_REFINE_NONE : CV.CORNER_REFINE_SUBPIX;
+    // Read only the centre of each marker cell: bloomed white bits leak into their neighbours' borders (calib/glare.js).
+    detectorParams.perspectiveRemoveIgnoredMarginPerCell = o.cellMargin;
     const refineParams = new CV.aruco_RefineParameters(10.0, 3.0, true);
     const arucoDetector = new CV.aruco_ArucoDetector(dictionary, detectorParams, refineParams);
     const charucoParams = new CV.aruco_CharucoParameters();
     charucoParams.minMarkers = o.minMarkers;
     const charucoDetector = new CV.aruco_CharucoDetector(cvBoard, charucoParams, detectorParams, refineParams);
-    det = { key, dictionary, board: cvBoard, detectorParams, refineParams, arucoDetector, charucoParams, charucoDetector, recoverMarkers: o.recoverMarkers, cornerIdOffset: layout.cornerIdOffset };
+    // highlightGamma > 1 darkens highlights on the image used to FIND markers (corners stay on the original).
+    let gammaLut = null;
+    if (o.highlightGamma !== 1) {
+        const lut = new Array(256);
+        for (let i = 0; i < 256; i++) lut[i] = Math.round(255 * Math.pow(i / 255, o.highlightGamma));
+        gammaLut = CV.matFromArray(1, 256, CV.CV_8U, lut);
+    }
+    det = { key, dictionary, board: cvBoard, detectorParams, refineParams, arucoDetector, charucoParams, charucoDetector, recoverMarkers: o.recoverMarkers, cornerIdOffset: layout.cornerIdOffset, gammaLut };
     postMessage({ type: 'configured', key });
 }
 
@@ -193,12 +202,14 @@ function detectOnGray(gray, w, h, { requestId, frame, view, t0, t1, thumbPromise
     let markerIds = new CV.Mat();
     const rejected = new CV.MatVector();
     let searchScale = 1;
+    let markerImg = gray;   // the image markers are searched on: gray, or its highlight-gamma copy
+    if (det.gammaLut) { markerImg = new CV.Mat(); CV.LUT(gray, det.gammaLut, markerImg); }
     if (fastMarkers && Math.max(w, h) >= 1400) {
         // Marker search at half resolution (~3-4x cheaper); the ChArUco corner interpolation +
         // subpixel refinement below still runs on the full-resolution gray image.
         searchScale = 0.5;
         const small = new CV.Mat();
-        CV.resize(gray, small, new CV.Size(Math.round(w * searchScale), Math.round(h * searchScale)), 0, 0, CV.INTER_AREA);
+        CV.resize(markerImg, small, new CV.Size(Math.round(w * searchScale), Math.round(h * searchScale)), 0, 0, CV.INTER_AREA);
         det.arucoDetector.detectMarkers(small, markerCorners, markerIds, rejected);
         small.delete();
         if (markerIds.rows >= 4) {
@@ -216,15 +227,16 @@ function detectOnGray(gray, w, h, { requestId, frame, view, t0, t1, thumbPromise
             markerCorners.delete(); markerIds.delete();
             markerCorners = new CV.MatVector(); markerIds = new CV.Mat();
             searchScale = 1;
-            det.arucoDetector.detectMarkers(gray, markerCorners, markerIds, rejected);
+            det.arucoDetector.detectMarkers(markerImg, markerCorners, markerIds, rejected);
         }
     } else {
-        det.arucoDetector.detectMarkers(gray, markerCorners, markerIds, rejected);
+        det.arucoDetector.detectMarkers(markerImg, markerCorners, markerIds, rejected);
     }
     if (det.recoverMarkers && markerIds.rows > 0 && rejected.size() > 0) {
         // CharucoDetector's automatic recovery only runs when it also performs marker detection.
-        det.arucoDetector.refineDetectedMarkers(gray, det.board, markerCorners, markerIds, rejected);
+        det.arucoDetector.refineDetectedMarkers(markerImg, det.board, markerCorners, markerIds, rejected);
     }
+    if (markerImg !== gray) markerImg.delete();
     const numMarkers = markerIds.rows;
     const t2 = performance.now();
 

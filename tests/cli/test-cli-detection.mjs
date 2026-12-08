@@ -38,15 +38,26 @@ const plainRun = () => (plain = plain || cli([], 'plain'));
 test('the defaults given explicitly = no flags (same detections, same calibration.toml)', () => {
     if (!haveFfmpeg) return;
     const p = plainRun();
-    const explicit = cli(['--min-markers', '2', '--min-marker-size', '0.03', '--marker-refinement', 'subpixel', '--max-threshold-window', '23'], 'explicit');
+    const explicit = cli(['--min-markers', '2', '--min-marker-size', '0.03', '--marker-refinement', 'subpixel', '--max-threshold-window', '23',
+        '--cell-margin', '0.13', '--highlight-gamma', '1', '--glare', 'off'], 'explicit');
     assert.equal(p.code, 0, p.stderr);
     assert.equal(explicit.code, 0, explicit.stderr);
     assert.equal(body(explicit.toml), body(p.toml));
     assert.equal(detections(explicit.session), detections(p.session));
     assert.deepEqual(p.report.options.detection, {
         fastMarkers: false, minMarkers: 2, recoverMarkers: false, minMarkerPerimeterRate: 0.03, markerRefinement: 'subpixel', adaptiveThreshWinSizeMax: 23,
+        cellMargin: 0.13, highlightGamma: 1,
     });
     assert.deepEqual(p.session.detectionOptions, p.report.options.detection);
+});
+
+test('--glare sets its four settings; an explicit flag wins over the level', () => {
+    if (!haveFfmpeg) return;
+    const r = cli(['--glare', 'max', '--min-markers', '2'], 'glare-max');
+    assert.equal(r.code, 0, r.stderr);
+    const d = r.report.options.detection;
+    assert.deepEqual([d.cellMargin, d.recoverMarkers, d.highlightGamma, d.minMarkers], [0.3, true, 2, 2]);
+    assert.deepEqual(r.session.detectionOptions, d);
 });
 
 test('--min-marker-size 4 (the largest marker OpenCV looks for) finds no corners: the setting reaches the workers', () => {
@@ -74,6 +85,9 @@ test('bad detector settings: exit 2 naming the flag', () => {
         [['--min-marker-size', '0'], /--min-marker-size/],
         [['--marker-refinement', 'contour'], /--marker-refinement/],
         [['--max-threshold-window', '2'], /--max-threshold-window/],
+        [['--cell-margin', '0.6'], /--cell-margin/],
+        [['--highlight-gamma', '9'], /--highlight-gamma/],
+        [['--glare', 'blinding'], /--glare/],
         [['--max-threshold-window', '3000000000'], /--max-threshold-window/],   // past OpenCV's int: was exit 1, an embind message
     ]) {
         const r = cli(args, `bad-${args[0].slice(2)}`);

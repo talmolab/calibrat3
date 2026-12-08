@@ -15,6 +15,7 @@ import { CALIBIO_PRESETS, presetById, presetBoard, presetForBoard } from '../cal
 import { identifyCalibioBoard, AUTO_SEARCH, sizeAmbiguityText } from '../calib/board-identify.js';
 import { stridedFrames } from '../calib/frame-selection.js';
 import { normalizeDetectionOptions, changedDetectionOptions, describeDetectionOptions } from '../calib/detection-options.js';
+import { GLARE_KEYS, applyGlareLevel, matchGlareLevel } from '../calib/glare.js';
 import { log, fmtMs } from './log-panel.js';
 import { $, el, intInput, numInput, setStageStatus, expandStage, setEnabled, showError, Progress, errorColor } from './stages.js';
 import { FrameStrip, viridisLike } from './frame-strip.js';
@@ -43,6 +44,9 @@ export function setupDetectStage() {
     for (const id of BOARD_FIELDS) $(id).addEventListener('change', onBoardFormChanged);
     buildPresetSelect();
     $('boardPreset').addEventListener('change', () => applyPresetChoice($('boardPreset').value));
+    $('glarePreset').addEventListener('change', onGlarePresetChanged);
+    for (const id of ['glareCellMargin', 'glareGamma', 'minMarkers', 'recoverMarkersCheck']) $(id).addEventListener('change', updateGlareState);
+    updateGlareState();
     applyUrlBoard();
     onBoardFormChanged();
     $('targetSamples').addEventListener('input', updateSamplingInfo);
@@ -336,6 +340,8 @@ export function getDetectionOptions() {
         minMarkerPerimeterRate: $('minMarkerPerimeterRate').value,
         markerRefinement: $('markerRefinement').value,
         adaptiveThreshWinSizeMax: $('adaptiveThreshWinSizeMax').value,
+        cellMargin: $('glareCellMargin').value,
+        highlightGamma: $('glareGamma').value,
     });
 }
 
@@ -351,8 +357,40 @@ export function setDetectionForm(options) {
     $('minMarkerPerimeterRate').value = String(o.minMarkerPerimeterRate);
     $('markerRefinement').value = o.markerRefinement;
     $('adaptiveThreshWinSizeMax').value = String(o.adaptiveThreshWinSizeMax);
+    $('glareCellMargin').value = String(o.cellMargin);
+    $('glareGamma').value = String(o.highlightGamma);
     const c = changedDetectionOptions(o);
     if (['recoverMarkers', 'minMarkerPerimeterRate', 'markerRefinement', 'adaptiveThreshWinSizeMax'].some(k => k in c)) $('detectionAdvanced').open = true;
+    updateGlareState();
+}
+
+// ---- glare handling (calib/glare.js): presets over four of the detection settings ----------
+
+/** A level was picked: set its four settings in both panels, leave the others. */
+function onGlarePresetChanged() {
+    const level = $('glarePreset').value;
+    if (level === 'custom') { updateGlareState(); return; }
+    let current;
+    try { current = getDetectionOptions(); } catch (_) { current = {}; }   // an invalid field elsewhere: the level still applies
+    const o = applyGlareLevel(current, level);
+    $('glareCellMargin').value = String(o.cellMargin);
+    $('glareGamma').value = String(o.highlightGamma);
+    $('minMarkers').value = String(o.minMarkers);
+    $('recoverMarkersCheck').checked = o.recoverMarkers;
+    if (o.recoverMarkers) $('detectionAdvanced').open = true;   // show where Marker recovery went on
+    updateGlareState();
+}
+
+/** Show which level the four settings match (Custom otherwise) and what is on. */
+function updateGlareState() {
+    let o;
+    try { o = getDetectionOptions(); } catch (e) { $('glareState').textContent = `(${e.message})`; $('glareState').style.color = 'var(--bad)'; return; }
+    $('glarePreset').value = matchGlareLevel(o);
+    const changed = changedDetectionOptions(o);
+    const glare = Object.fromEntries(GLARE_KEYS.filter((k) => k in changed).map((k) => [k, changed[k]]));
+    const on = Object.keys(glare).length > 0;
+    $('glareState').textContent = on ? `(on: ${describeDetectionOptions(glare)})` : '';
+    $('glareState').style.color = on ? 'var(--warn)' : '';
 }
 
 // ---- single frame --------------------------------------------------------------
