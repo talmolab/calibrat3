@@ -268,9 +268,11 @@ marker's 4 corners (board identification); takes `image` or `gray` too.
 
 ### loading/detect-pool.js
 `DetectorPool({size, log})` — `init`, `configure(board, options)` (options checked by
-calib/detection-options), `resize(n)` (idle only; 0 = Auto, `autoSize`), `detect({frame, view, image | gray,
-width, height, wantThumb})` → Promise, `markers({frame, view, image | gray, width, height,
-dictNames, enough})` → Promise (no configure needed), least-loaded dispatch, `stats`, `terminate`.
+calib/detection-options; settles once every worker has answered, and after one fails no board
+counts as configured, so the earlier settings are rebuilt when asked for again), `resize(n)`
+(idle only; 0 = Auto, `autoSize`), `detect({frame, view, image | gray, width, height,
+wantThumb})` → Promise, `markers({frame, view, image | gray, width, height, dictNames, enough})`
+→ Promise (no configure needed), least-loaded dispatch, `stats`, `terminate`.
 
 ### loading/calib-worker.js  (classic worker)
 `importScripts` opencv.js + dynamic `import()` of calib modules and the sba wrapper.

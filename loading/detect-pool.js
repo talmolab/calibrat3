@@ -78,7 +78,12 @@ export class DetectorPool {
         await this.init();
         const key = `${board.boardX}x${board.boardY}|${board.squareLength}|${board.markerLength}|${board.dictName}|legacy=${!!board.legacyPattern}|fast=${options.fastMarkers}|${detectorKey(options)}`;
         if (key === this.boardKey) return;
-        await Promise.all(this.workers.map((w) => new Promise((resolve, reject) => {
+        // A worker drops its detector before building the new one, so once the request is sent
+        // the previous configuration is gone, whether the new one builds or not.
+        this.boardKey = null;
+        // Wait for every worker's answer, not just the first failure: an answer still on its way
+        // would be taken for the answer to the next configure().
+        const answers = await Promise.allSettled(this.workers.map((w) => new Promise((resolve, reject) => {
             const onMsg = (e) => {
                 if (e.data.type === 'configured') { w.removeEventListener('message', onMsg); resolve(); }
                 else if (e.data.type === 'error' && !e.data.requestId) { w.removeEventListener('message', onMsg); reject(new Error(e.data.error)); }
@@ -86,6 +91,8 @@ export class DetectorPool {
             w.addEventListener('message', onMsg);
             w.postMessage({ type: 'configure', board, options });
         })));
+        const failed = answers.find((a) => a.status === 'rejected');
+        if (failed) throw failed.reason;
         this.boardKey = key;
     }
 
