@@ -67,23 +67,34 @@ export function validateSession(saved, state) {
     return { ok: problems.length === 0, problems };
 }
 
-/** Apply a saved session to state (views must already be open and validated). */
+/**
+ * Apply a saved session to state (views must already be open and validated).
+ * Every part of the file is decoded before `state` is touched: a part that cannot be decoded
+ * (damaged base64, a list that is not one) throws with nothing changed, never half applied.
+ */
 export function restoreSession(saved, state) {
     const TYPES = { Int32Array, Float32Array, Float64Array, Uint8Array, Uint16Array };
     const untyped = (t) => t ? typedFromB64(t.b64, TYPES[t.t] || Float64Array) : null;
-    state.board = { ...saved.board };
-    state.detectionOptions = saved.detectionOptions || null;   // sessions saved before the settings existed: null = defaults
-    state.sampledFrames = saved.sampledFrames || [];
-    state.detections = saved.detections ? DetectionStore.fromJSON(saved.detections) : null;
-    state.exclusions.intrinsics = new Set(saved.exclusions?.intrinsics || []);
-    state.exclusions.extrinsics = new Set(saved.exclusions?.extrinsics || []);
-    state.referenceView = saved.referenceView ?? 0;
-    state.intrinsics = (saved.intrinsics || []).map(r => r ? {
+    const board = { ...saved.board };
+    const detections = saved.detections ? DetectionStore.fromJSON(saved.detections) : null;
+    const exclIntrinsics = new Set(saved.exclusions?.intrinsics || []);
+    const exclExtrinsics = new Set(saved.exclusions?.extrinsics || []);
+    const intrinsics = (saved.intrinsics || []).map(r => r ? {
         ...r,
         perFrame: r.perFrame ? { frames: untyped(r.perFrame.frames), errors: untyped(r.perFrame.errors), rvecs: untyped(r.perFrame.rvecs), tvecs: untyped(r.perFrame.tvecs), used: untyped(r.perFrame.used), counts: untyped(r.perFrame.counts) } : null,
     } : null);
+    const extrinsicsMeta = saved.extrinsicsMeta ? { ...saved.extrinsicsMeta, relativePoses: new Map(saved.extrinsicsMeta.relativePoses) } : null;
+    // Everything decoded: only plain assignments from here on.
+    state.board = board;
+    state.detectionOptions = saved.detectionOptions || null;   // sessions saved before the settings existed: null = defaults
+    state.sampledFrames = saved.sampledFrames || [];
+    state.detections = detections;
+    state.exclusions.intrinsics = exclIntrinsics;
+    state.exclusions.extrinsics = exclExtrinsics;
+    state.referenceView = saved.referenceView ?? 0;
+    state.intrinsics = intrinsics;
     state.extrinsics = saved.extrinsics || [];
-    state.extrinsicsMeta = saved.extrinsicsMeta ? { ...saved.extrinsicsMeta, relativePoses: new Map(saved.extrinsicsMeta.relativePoses) } : null;
+    state.extrinsicsMeta = extrinsicsMeta;
     state.sbaResult = saved.sba ? { config: saved.sba.config, meta: saved.sba.meta, result: saved.sba.result } : null;
     state.reproj = null;
     state.reprojByFrame = new Map();

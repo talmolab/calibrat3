@@ -60,6 +60,12 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   server goes away for a moment: a count set while it is stopped fails, and once it is back a
   new count, or "Detect current frame" with no other change, starts the workers again with no
   reload. Starts, stops and restarts its own `python3 server.py` on a free port (no `BASE`).
+- **`damaged-session-changes-nothing.mjs`** — "Load session" with a session file of the same
+  videos (another calibration) that cannot be decoded: a damaged detection, per-frame
+  intrinsics array or relative-pose list. Each must fail with "Failed to load session" and
+  leave what Save session writes, the screen and Export calibration.toml as they were; the
+  same file undamaged must load. A fresh page per case. `BASE` (default: starts
+  `python3 server.py` on a free port).
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app
   on the same session. (1) Frame numbering: H.264 B-frame videos whose frames show their own
   number (regular and fragmented MP4) decoded by the app's `OnDemandVideoDecoder` and by
