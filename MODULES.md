@@ -321,7 +321,9 @@ folder via the File System Access API, else a download), `downloadText`,
 `SESSION_FORMAT_VERSION`. Saves `detectionOptions` (null in sessions saved before the
 detector settings existed: unknown, so restoring one leaves the Detection settings panel as it
 is). `validateSession` also refuses a file whose `detectionOptions` `normalizeDetectionOptions`
-refuses, so such a file changes nothing. Imports: calib/detection-store, calib/detection-options.
+refuses, so such a file changes nothing. `restoreSession` decodes every part of the file
+(detections, per-frame intrinsics, relative poses) before it assigns anything, so a file that
+fails to decode throws with nothing changed either. Imports: calib/detection-store, calib/detection-options.
 
 ---
 
