@@ -125,36 +125,40 @@ function main() {
     const dirty = git('status', '--porcelain', '--untracked-files=no') !== '';
     const head = `working tree (${git('rev-parse', '--short', 'HEAD')}${dirty ? ' + uncommitted changes' : ''})`;
     const work = keep ? resolve(keep) : mkdtempSync(join(tmpdir(), 'compare-detections-'));
-    const refCode = join(work, `code-${refId}`);
-    console.log(`${ref} (${refId}) vs ${head}${cliArgs.length ? `, options: ${cliArgs.join(' ')}` : ''}`);
-    exportRef(ref, refCode);
-
     let verdict = 0;
-    sessions.forEach((session, i) => {
-        const name = basename(session);
-        const out = join(work, `${i}-${name}`);
-        console.log(`\n## ${name}`);
-        const A = runCli(refCode, session, join(out, 'ref'), cliArgs);
-        const B = runCli(ROOT, session, join(out, 'head'), cliArgs);
-        if (!A.ok || !B.ok) {
-            for (const [label, r] of [[ref, A], ['working tree', B]]) if (!r.ok) console.log(`${label}: the run failed (exit ${r.status}), nothing to compare`);
-            verdict = 2;
-            return;
-        }
-        const c = compareDetections(A.detections, B.detections);
-        const sameToml = tomlBody(A.toml) === tomlBody(B.toml);
-        console.log(`runs: ${ref} ${A.s} s, working tree ${B.s} s (timings only; not comparable on a busy machine)`);
-        console.log(`detections: ${c.identical ? 'identical' : 'DIFFER'} — ${c.framesA} / ${c.framesB} frames, ${c.cornersA} / ${c.cornersB} corners (${ref} / working tree)`);
-        if (!c.identical) {
-            if (!c.sameViews) console.log('  the camera names or order differ');
-            console.log(`  ${c.viewsDiffering} frame-views differ (first: ${c.firstDiff}); corners only in ${ref}: ${c.onlyA}, only in the working tree: ${c.onlyB}, moved: ${c.moved} (max ${c.maxShift.toFixed(3)} px)`);
-        }
-        console.log(`calibration.toml: ${sameToml ? 'identical' : 'DIFFERS'} (comment lines ignored)`);
-        if (!c.identical || !sameToml) verdict = Math.max(verdict, 1);
-    });
+    try {
+        const refCode = join(work, `code-${refId}`);
+        console.log(`${ref} (${refId}) vs ${head}${cliArgs.length ? `, options: ${cliArgs.join(' ')}` : ''}`);
+        exportRef(ref, refCode);
+
+        sessions.forEach((session, i) => {
+            const name = basename(session);
+            const out = join(work, `${i}-${name}`);
+            console.log(`\n## ${name}`);
+            const A = runCli(refCode, session, join(out, 'ref'), cliArgs);
+            const B = runCli(ROOT, session, join(out, 'head'), cliArgs);
+            if (!A.ok || !B.ok) {
+                for (const [label, r] of [[ref, A], ['working tree', B]]) if (!r.ok) console.log(`${label}: the run failed (exit ${r.status}), nothing to compare`);
+                verdict = 2;
+                return;
+            }
+            const c = compareDetections(A.detections, B.detections);
+            const sameToml = tomlBody(A.toml) === tomlBody(B.toml);
+            console.log(`runs: ${ref} ${A.s} s, working tree ${B.s} s (timings only; not comparable on a busy machine)`);
+            console.log(`detections: ${c.identical ? 'identical' : 'DIFFER'} — ${c.framesA} / ${c.framesB} frames, ${c.cornersA} / ${c.cornersB} corners (${ref} / working tree)`);
+            if (!c.identical) {
+                if (!c.sameViews) console.log('  the camera names or order differ');
+                console.log(`  ${c.viewsDiffering} frame-views differ (first: ${c.firstDiff}); corners only in ${ref}: ${c.onlyA}, only in the working tree: ${c.onlyB}, moved: ${c.moved} (max ${c.maxShift.toFixed(3)} px)`);
+            }
+            console.log(`calibration.toml: ${sameToml ? 'identical' : 'DIFFERS'} (comment lines ignored)`);
+            if (!c.identical || !sameToml) verdict = Math.max(verdict, 1);
+        });
+    } finally {
+        // Also when a step throws (a ref that cannot be exported, a run's output unreadable).
+        if (!keep) rmSync(work, { recursive: true, force: true });
+    }
 
     if (keep) console.log(`\nkept: ${work}`);
-    else rmSync(work, { recursive: true, force: true });
     console.log(verdict === 0 ? '\nidentical on every session' : verdict === 1 ? '\nsomething differs' : '\na run failed');
     process.exit(verdict);
 }
