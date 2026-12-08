@@ -58,7 +58,8 @@ test('workers that could not load start again on the next resize or detection', 
     const info = await probeVideo(file);
     const gray = await grayFrameAt(file, 0, { width: info.width, height: info.height });
     assert.ok(gray, 'could not decode a frame of sample_session/top.mp4');
-    const pool = new DetectorPool({ size: 1 });
+    const starts = [];   // what the pool reports to the app's top bar (onReady), start by start
+    const pool = new DetectorPool({ size: 1, onReady: (ok) => starts.push(ok) });
     const detect = () => pool.detect({ frame: 0, view: 0, gray: gray.slice(), width: info.width, height: info.height });
     // The worker script is out of reach for a while, as when the app's server stops or the network drops.
     const script = pool.workerUrl;
@@ -85,6 +86,8 @@ test('workers that could not load start again on the next resize or detection', 
         catch (e) { assert.fail(`with the script back, detection still fails: ${e.message}`); }
         assert.equal(pool.workers.length, 1, 'the count that failed to start');
         assert.deepEqual((await detect()).ids, before.ids, 'after the retry: same corner ids');
+        // The top bar shows "Workers: failed" until a start reports ready, also one a detection made.
+        assert.deepEqual(starts, [true, false, true, false, true], 'each start reported: ready, failed (2), ready (3), failed (1), ready (the detection\'s retry)');
     } finally {
         pool.terminate();
     }
