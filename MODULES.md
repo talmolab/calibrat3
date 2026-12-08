@@ -70,7 +70,7 @@ neighbour first); `pairFrames`, `edgeKey`, `pathToRoot`. Imports: none.
 The ChArUco detector settings shared by the app's Detection settings panel, the detect worker
 and the command line's flags: `fastMarkers`, `minMarkers` (CharucoParameters, 1 or 2),
 `recoverMarkers` (refineDetectedMarkers with the board), `minMarkerPerimeterRate`,
-`markerRefinement` (`subpixel` | `none`, marker corners only), `adaptiveThreshWinSizeMax`.
+`markerRefinement` (`subpixel` | `none`, marker corners only), `adaptiveThreshWinSizeMax` (3 to 1000 px).
 Exports: `DETECTION_DEFAULTS` (the detector as it was before the settings existed),
 `normalizeDetectionOptions` (fills defaults, reads numeric strings, throws naming the setting),
 `detectorKey` (cache key of what builds the detectors), `changedDetectionOptions`,

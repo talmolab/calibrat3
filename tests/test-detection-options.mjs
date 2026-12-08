@@ -41,6 +41,15 @@ test('out-of-range values throw, naming the setting (OpenCV asserts on a zero mi
     assert.equal(normalizeDetectionOptions({ adaptiveThreshWinSizeMax: 3 }).adaptiveThreshWinSizeMax, 3);
 });
 
+test('a Max threshold window past 1000 px throws, naming the setting (OpenCV thresholds once per window up to it: 20003 took 146 s on one frame, 400000003 crashes it, 3000000000 overflows its int)', () => {
+    for (const v of [1001, 20003, 400000003, 3000000000, '3000000000']) {
+        let msg = '';
+        try { normalizeDetectionOptions({ adaptiveThreshWinSizeMax: v }); } catch (e) { msg = e.message; }
+        assert.ok(msg.startsWith('Max threshold window'), `${v}: ${msg || 'accepted'}`);
+    }
+    assert.equal(normalizeDetectionOptions({ adaptiveThreshWinSizeMax: 1000 }).adaptiveThreshWinSizeMax, 1000);
+});
+
 test('unknown keys are dropped', () => {
     assert.deepEqual(Object.keys(normalizeDetectionOptions({ glare: 1, foo: 2 })).sort(), Object.keys(DETECTION_DEFAULTS).sort());
 });
