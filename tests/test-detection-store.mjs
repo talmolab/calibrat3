@@ -62,6 +62,23 @@ test('JSON round trip preserves typed arrays', () => {
     assert.equal(back.commonCount(10), 2);
 });
 
+test('fromJSON reads frame numbers written as text as numbers and refuses other frames', () => {
+    const json = JSON.parse(JSON.stringify(sample().toJSON()));
+    for (const fr of json.frames) fr.frame = String(fr.frame);   // as a JSON object key or a Python dict leaves them
+    const back = DetectionStore.fromJSON(json);
+    assert.deepEqual(back.frames(), [0, 10, 20]);
+    assert.ok(back.has(10) && !back.has('10'));
+    assert.equal(back.count(10, 1), 3);
+    for (const frame of ['10.5', 10.5, '1e3', ' 10', -10, 'ten', null]) {
+        const bad = JSON.parse(JSON.stringify(sample().toJSON()));
+        bad.frames[1].frame = frame;
+        assert.throws(() => DetectionStore.fromJSON(bad), `frame ${JSON.stringify(frame)}`);
+    }
+    const twice = JSON.parse(JSON.stringify(sample().toJSON()));
+    twice.frames[2].frame = '10';   // 10 and "10"
+    assert.throws(() => DetectionStore.fromJSON(twice), 'a frame listed twice');
+});
+
 test('plain (structured-clone) round trip', () => {
     const s = sample();
     const back = DetectionStore.fromPlain(structuredClone(s.toPlain()));

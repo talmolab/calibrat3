@@ -58,8 +58,10 @@ Imports: none.
 `DetectionStore` — Map<frame, per-view {ids:Int32Array, corners:Float32Array}>.
 `set/get/count/has/touch`, `frames()`, `framesForView`, `viewsWithMin`, `commonIds`
 (true intersection), `commonCount`, `cornerForId`, `summary`, `toJSON/fromJSON`
-(base64), `toPlain/fromPlain` (structured clone for workers). Also `b64FromTyped`,
-`typedFromB64`. Imports: none.
+(base64; `fromJSON` throws on anything `toJSON` does not write: one entry per camera per frame,
+corners for every id, each frame once), `toPlain/fromPlain` (structured clone for workers). Also
+`b64FromTyped`, `typedFromB64`, `frameNumber` (a frame number from a file: a whole number, or one
+written as text, "12", read as 12; anything else throws). Imports: none.
 
 ### calib/covisibility.js
 `buildCovisibilityGraph(store, minCovisible, excluded)` → `{numViews, edges, pairCounts}`;
@@ -136,7 +138,10 @@ defaults); `fmtMs`. Imports: sba, geometry.
 
 ### calib/initialization.js
 `initApp()` — wires log panel, stages, video panel, loaders (sample / folder / saved
-session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`.
+session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`. A restored session
+redraws every stage, the TOML preview and the export buttons from the restored state, the parts
+the file leaves out too (a file without detections clears the open session's results from the
+screen); a file without a board leaves the board form as it is.
 Imports: ui/app-state, ui/log-panel, ui/stages, ui/video-panel, ui/stage-*, ui/events,
 ui/worker-controls, loading/folder-loader, import-export/session-save.
 
@@ -211,7 +216,8 @@ URL parameters (`boardSetByUrl`: a URL board wins over board.toml), Auto (`resol
 before the pattern probe: `pool.markers` on the current frame then up to 11 more, through
 calib/board-identify's `AUTO_SEARCH` and `sizeAmbiguityText`, cached per session), sampling info, the Detection settings panel (`getDetectionOptions`, `setDetectionForm`), `detectCurrentFrame`,
 `runBatchDetection` (sequential decode → pool, in-flight cap, cancel, throttled
-progress, summary log), `renderResults` (strip + virtual table + filters), `stepSampled`.
+progress, summary log), `renderResults` (strip + virtual table + filters; hides them when there
+are no detections), `stepSampled`.
 Imports: app-state, calib/detection-store, calib/board, calib/board-presets,
 calib/board-identify, calib/frame-selection, calib/detection-options, log-panel, stages, frame-strip, virtual-table,
 events, video-panel, worker-controls.
@@ -229,7 +235,8 @@ Imports: app-state, log-panel, stages, frame-strip, plots, gallery, calib/triang
 calib/sba, calib/geometry, events.
 
 ### ui/stage-export.js
-`setupExportStage`, `buildToml`, `updateTomlPreview`; saves TOML / JSON /
+`setupExportStage`, `buildToml`, `updateTomlPreview` (also the export buttons, and Stage 5's status
+back to "Waiting for calibration" when there is no TOML); saves TOML / JSON /
 board.toml / session into the session folder (`state.sessionDirHandle`) when the
 browser can, else downloads, and logs where each file went. Imports: app-state,
 import-export/*, log-panel, stages, events.
@@ -322,9 +329,14 @@ folder via the File System Access API, else a download), `downloadText`,
 `SESSION_FORMAT_VERSION`. Saves `detectionOptions` (null in sessions saved before the
 detector settings existed: unknown, so restoring one leaves the Detection settings panel as it
 is). `validateSession` also refuses a file whose `detectionOptions` `normalizeDetectionOptions`
-refuses, so such a file changes nothing. `restoreSession` decodes every part of the file
-(detections, per-frame intrinsics, relative poses) before it assigns anything, so a file that
-fails to decode throws with nothing changed either. Imports: calib/detection-store, calib/detection-options.
+refuses, so such a file changes nothing. `restoreSession` decodes every part of the file and
+checks it is the shape `serializeSession` writes (board through `normalizeBoard`, detections,
+exclusions, reference camera, each camera's intrinsics and extrinsics with every field the stages,
+overlays and exports read, relative poses, SBA result) before it assigns anything, so a file that
+fails throws an error naming the part, with nothing changed; one that passes can be drawn, saved
+and exported. Frame numbers written as text (detections, sampled frames, exclusions) are read as
+numbers through `frameNumber`. A file without a board keeps the open one. Imports:
+calib/detection-store, calib/board, calib/detection-options.
 
 ---
 
@@ -377,7 +389,9 @@ with `--session-out` / `--report` next to the TOML.
 - `test-runner.html` — imports the same `test-*.mjs` files in the browser
   (`/tests/test-runner.html`, also on GitHub Pages).
 - `test-board`, `test-board-presets`, `test-board-identify`, `test-geometry`, `test-detection-store`, `test-covisibility`,
-  `test-frame-selection`, `test-folder-loader`, `test-sba`, `test-toml`.
+  `test-frame-selection`, `test-folder-loader`, `test-sba`, `test-toml`, `test-session-save` (a saved session
+  restores as it was; each part in a shape the app never writes refuses the file, names the part
+  and changes nothing; frame numbers written as text restore as numbers).
 - `cli/test-ffmpeg-frames.mjs` (Node only, needs ffmpeg) — ffmpeg frame N is the app's frame N
   on B-frame videos (H.264, fragmented H.264, fragmented HEVC) whose frames show their own
   number as a barcode (`cli/barcode-video.mjs`).

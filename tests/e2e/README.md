@@ -63,11 +63,21 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   new count, or "Detect current frame" with no other change, starts the workers again with no
   reload. Starts, stops and restarts its own `python3 server.py` on a free port (no `BASE`).
 - **`damaged-session-changes-nothing.mjs`** — "Load session" with a session file of the same
-  videos (another calibration) that cannot be decoded: a damaged detection, per-frame
-  intrinsics array or relative-pose list. Each must fail with "Failed to load session" and
-  leave what Save session writes, the screen and Export calibration.toml as they were; the
-  same file undamaged must load. A fresh page per case. `BASE` (default: starts
-  `python3 server.py` on a free port).
+  videos (another calibration) that cannot be decoded (a damaged detection, per-frame
+  intrinsics array or relative-pose list) or has a part in a shape the app never writes
+  (extrinsics as an object, intrinsics without per-frame arrays, an impossible board, sampled
+  frames or exclusions that are not lists, a reference camera the session lacks, detections of
+  too few cameras, SBA without its result, a frame number that is not a whole number). Each must
+  fail with "Failed to load session" naming the part, and leave what Save session writes, the
+  screen and Export calibration.toml as they were; the same file undamaged must load. A fresh page
+  per case. `BASE` (default: starts `python3 server.py` on a free port).
+- **`restored-session-matches-screen.mjs`** — a session file "Load session" accepts is applied as
+  the screen then shows it: with frame numbers written as text ("12"), the frames shown excluded
+  stay out of the next Compute intrinsics; and the screen after loading a file over a calibrated
+  session (only the header, detections only, no extrinsics, the whole session) is the screen
+  after loading it with only the videos open: stage statuses, result sections, exclusion counts,
+  TOML preview, Compute / Save / Export buttons. `BASE` (default: starts `python3 server.py` on
+  a free port).
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app
   on the same session. (1) Frame numbering: H.264 B-frame videos whose frames show their own
   number (regular and fragmented MP4) decoded by the app's `OnDemandVideoDecoder` and by

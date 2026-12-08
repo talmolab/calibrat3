@@ -372,6 +372,13 @@ PRs show the jobs as skipped. Don't "fix" this with `pull_request_target` (fork 
   the red-X overlay match; a pose solved under the old K drawn with the new K looks several px
   off. Revert restores the original per-frame arrays.
 - Saved sessions don't include thumbnails; galleries then show frame numbers only.
+- Load session checks every part of a file against the shape Save session writes and refuses the
+  whole file if one part doesn't match (`restoreSession`, `import-export/session-save.js`:
+  `intrinsicsRecord`, `extrinsicsRecord`, `INTRINSICS_NUMBERS`, `PER_FRAME`). A change to an
+  intrinsics or extrinsics result (Data shapes above) changes those checks in the same commit: a
+  field they require that is renamed or removed refuses the sessions saved without it, and a new
+  `perFrame` array not in `PER_FRAME` is dropped on load. Check such a change by loading real saved
+  sessions with the branch's `validateSession` and `restoreSession`.
 - CLI: a `.js` file cannot be `require()`d (package.json `"type": "module"`), so classic scripts
   (opencv.js, mp4box.js) are evaluated with `vm.runInThisContext` / indirect eval. Emscripten
   in a worker_thread needs `self.location.href` and a global `require`; both are set in
