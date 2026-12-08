@@ -10,9 +10,11 @@
  *   2. server stopped, Detect = 2: the new workers cannot load
  *   3. server back, Detect = 3: 3 detection workers ready, "Detect current frame" works
  *   4. server stopped, Detect = 1: fails; server back, "Detect current frame" with no other
- *      change starts the 1 worker again and detects
+ *      change starts the 1 worker again and detects, and the top bar no longer says "failed"
  *   5. server stopped, Calib = 1: fails; server back, Calib = 2: 2 calibration workers that
  *      answer a request (`ping`, as the calibration stages' requests do)
+ *   6. server stopped, Calib = 1: fails; server back, a calibration request with no other
+ *      change starts the 1 worker again, and the top bar no longer says "failed"
  *
  * Starts its own `python3 server.py` on a free port (it has to stop and restart it).
  * Run from the repo root: node tests/e2e/workers-after-server-drop.mjs   (exit 0 = pass)
@@ -56,6 +58,7 @@ async function stopServer() {
 await startServer();
 const browser = await chromium.launch({ headless: !process.env.HEADFUL });
 const problems = [];
+const statusProblems = [];   // workers back but the top bar still says they failed
 let failed = null;
 try {
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -111,6 +114,7 @@ try {
     const afterRetry = await pools();
     step(`4. Detect = 1 failed; server back, Detect current frame: ${retry}; ${JSON.stringify(afterRetry)}`);
     if (!detected(retry) || afterRetry.detect !== 1) problems.push(`"Detect current frame" with the server back after Detect = 1 failed: ${retry}, ${afterRetry.detect} workers (expected 1)`);
+    if (detected(retry) && !afterRetry.ok) statusProblems.push(`detection works again but the top bar says "${afterRetry.status}"`);
 
     await stopServer();
     await setWorkers('calibrationWorkers', 1);
@@ -120,6 +124,16 @@ try {
     const ping = await calibPing();
     step(`5. Calib = 1 failed; server back, Calib = 2: ${JSON.stringify(calib)}; request: ${ping}`);
     if (calib.calib !== 2 || !ping.startsWith('ok')) problems.push(`Calib = 2 with the server back: ${calib.calib} workers, a request gives "${ping}" (expected 2 workers that answer)`);
+
+    await stopServer();
+    await setWorkers('calibrationWorkers', 1);
+    const calibFailed = await pools();
+    await startServer();
+    const ping2 = await calibPing();
+    const calibRetry = await pools();
+    step(`6. Calib = 1 failed (${calibFailed.status}); server back, request: ${ping2}; ${JSON.stringify(calibRetry)}`);
+    if (!ping2.startsWith('ok') || calibRetry.calib !== 1) problems.push(`a calibration request with the server back after Calib = 1 failed: "${ping2}", ${calibRetry.calib} workers (expected 1 that answers)`);
+    if (ping2.startsWith('ok') && !calibRetry.ok) statusProblems.push(`calibration works again but the top bar says "${calibRetry.status}"`);
 } catch (e) {
     failed = `test error: ${e.stack || e.message}`;
 } finally {
@@ -127,5 +141,6 @@ try {
     if (server) await stopServer().catch(() => {});
 }
 if (!failed && problems.length) failed = 'after the server came back, the workers stay dead until the page is reloaded: ' + problems.join('; ');
+if (!failed && statusProblems.length) failed = 'the workers started again but the top bar still says they failed: ' + statusProblems.join('; ');
 if (failed) { console.log(`\nFAIL ${failed}`); process.exit(1); }
 console.log('\nPASS');

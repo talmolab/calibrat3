@@ -172,7 +172,9 @@ Imports: app-state, loading/video, log-panel, stages, overlays, events.
 
 ### ui/worker-controls.js
 `startWorkers`, `setDetectionWorkersBusy`, `waitForDetectionWorkers` — top-bar
-Auto/manual worker counts, initialization, idle resizing, status and busy locks.
+Auto/manual worker counts, initialization, idle resizing, status and busy locks. The status
+follows each pool's `onReady`, so it clears "failed" once a detection or calibration request
+has started the workers again after a failed count change.
 Imports: app-state, stages, log-panel, loading/detect-pool, loading/calib-client.
 Manual counts are not remembered across page loads.
 
@@ -267,12 +269,12 @@ board configured), in each of a list of dictionaries until one finds enough, wit
 marker's 4 corners (board identification); takes `image` or `gray` too.
 
 ### loading/detect-pool.js
-`DetectorPool({size, log})` — `init`, `configure(board, options)` (options checked by
+`DetectorPool({size, log, onReady})` — `init`, `configure(board, options)` (options checked by
 calib/detection-options; settles once every worker has answered, and after one fails no board
 counts as configured, so the earlier settings are rebuilt when asked for again), `resize(n)`
 (idle only; 0 = Auto, `autoSize`; a pool that failed to start, e.g. a worker script that did not
 load, is dropped, so the next `resize`, `init` or `configure` starts it again at the count asked
-for), `detect({frame, view, image | gray, width, height,
+for; `onReady(ok)` reports each start that settles, whoever started it), `detect({frame, view, image | gray, width, height,
 wantThumb})` → Promise, `markers({frame, view, image | gray, width, height, dictNames, enough})`
 → Promise (no configure needed), least-loaded dispatch, `stats`, `terminate`.
 
@@ -282,9 +284,10 @@ Requests: `intrinsics`, `extrinsics`, `reprojection`, `sba`, `ping`; replies `pr
 / `result` / `error` / `log`.
 
 ### loading/calib-client.js
-`CalibWorker({log, size, onBusyChange})` — a small pool (default `min(4, cores-2)`) so per-camera
+`CalibWorker({log, size, onBusyChange, onReady})` — a small pool (default `min(4, cores-2)`) so per-camera
 intrinsics run in parallel; `init`, `resize` (0 = Auto), `request(type, payload, {onProgress})`, `terminate`.
-A pool that failed to start is dropped, so the next `resize`, `init` or `request` starts it again.
+A pool that failed to start is dropped, so the next `resize`, `init` or `request` starts it again;
+`onReady(ok)` reports each start that settles, whoever started it.
 
 ### loading/folder-loader.js
 `buildSession(entries)` (flat / nested layouts, board.toml discovery),

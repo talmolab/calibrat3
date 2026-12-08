@@ -10,7 +10,9 @@ import { normalizeDetectionOptions, detectorKey } from '../calib/detection-optio
 
 export class DetectorPool {
     /**
-     * @param {{size?:number, workerUrl?:string|URL, log?:Function}} [opts]
+     * @param {{size?:number, workerUrl?:string|URL, log?:Function, onReady?:(ok:boolean)=>void}} [opts]
+     *   onReady: called each time a start of the workers settles (true: ready, false: failed),
+     *   whoever started it: a resize, a configure or a detection.
      */
     constructor(opts = {}) {
         const hw = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
@@ -19,6 +21,7 @@ export class DetectorPool {
         this.size = Math.max(1, opts.size ?? this.autoSize);
         this.workerUrl = opts.workerUrl || new URL('./detect-worker.js', import.meta.url);
         this.log = opts.log || (() => {});
+        this.onReady = opts.onReady || (() => {});
         this.workers = [];
         this.pending = new Map();   // requestId -> {resolve, reject, workerIdx}
         this.inFlight = [];
@@ -56,9 +59,10 @@ export class DetectorPool {
             this.log(`Detection pool ready: ${this.size} worker(s), OpenCV initialized in ${(performance.now() - t0).toFixed(0)} ms`, 'success');
         })();
         this._readyPromise = ready;
-        // Runs before any caller sees the failure: a cached rejection would fail every later
-        // resize, configure and detection for good.
-        ready.catch(() => { if (this._readyPromise === ready) this.terminate(); });
+        // Runs before any caller sees the outcome: a cached rejection would fail every later
+        // resize, configure and detection for good. A start that a resize replaced says nothing.
+        ready.then(() => { if (this._readyPromise === ready) this.onReady(true); },
+            () => { if (this._readyPromise === ready) { this.terminate(); this.onReady(false); } });
         return ready;
     }
 

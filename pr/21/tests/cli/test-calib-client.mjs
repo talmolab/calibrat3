@@ -11,7 +11,8 @@ import { CalibWorker } from '../../loading/calib-client.js';
 
 test('calibration workers that could not load start again on the next resize or request', async () => {
     installWebWorker();
-    const calib = new CalibWorker({ size: 1 });
+    const starts = [];   // what the pool reports to the app's top bar (onReady), start by start
+    const calib = new CalibWorker({ size: 1, onReady: (ok) => starts.push(ok) });
     const ping = async () => (await calib.request('ping', {})).ok;
     // The worker script is out of reach for a while, as when the app's server stops or the network drops.
     const script = calib.workerUrl;
@@ -36,6 +37,8 @@ test('calibration workers that could not load start again on the next resize or 
         catch (e) { assert.fail(`with the script back, a request still fails: ${e.message}`); }
         assert.equal(ok, true, 'a request after the retry');
         assert.equal(calib.workers.length, 1, 'the count that failed to start');
+        // The top bar shows "Workers: failed" until a start reports ready, also one a request made.
+        assert.deepEqual(starts, [true, false, true, false, true], 'each start reported: ready, failed (2), ready (3), failed (1), ready (the request\'s retry)');
     } finally {
         calib.terminate();
     }

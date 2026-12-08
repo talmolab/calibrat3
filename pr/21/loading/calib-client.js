@@ -18,6 +18,9 @@ export class CalibWorker {
         this.autoSize = Math.min(4, Math.max(1, hw - 2));
         this.size = Math.max(1, opts.size ?? this.autoSize);
         this.onBusyChange = opts.onBusyChange || (() => {});
+        // Called each time a start of the workers settles (true: ready, false: failed), whoever
+        // started it: a resize or a calibration request.
+        this.onReady = opts.onReady || (() => {});
         this.workers = [];
         this.inFlight = [];
         this.pending = new Map();   // requestId -> {resolve, reject, onProgress, workerIdx}
@@ -33,9 +36,10 @@ export class CalibWorker {
             this.log(`Calibration worker pool ready (${this.size} worker${this.size > 1 ? 's' : ''}: OpenCV + calib modules) in ${(performance.now() - t0).toFixed(0)} ms`, 'success');
         });
         this._ready = ready;
-        // Runs before any caller sees the failure: a cached rejection would fail every later
-        // resize and calibration request for good.
-        ready.catch(() => { if (this._ready === ready) this.terminate(); });
+        // Runs before any caller sees the outcome: a cached rejection would fail every later
+        // resize and calibration request for good. A start that a resize replaced says nothing.
+        ready.then(() => { if (this._ready === ready) this.onReady(true); },
+            () => { if (this._ready === ready) { this.terminate(); this.onReady(false); } });
         return ready;
     }
 
