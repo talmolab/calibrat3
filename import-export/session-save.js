@@ -11,7 +11,7 @@
  * session is applied if the view names match.
  */
 
-import { DetectionStore, b64FromTyped, typedFromB64 } from '../calib/detection-store.js';
+import { DetectionStore, b64FromTyped, typedFromB64, frameNumber } from '../calib/detection-store.js';
 import { normalizeBoard } from '../calib/board.js';
 import { normalizeDetectionOptions } from '../calib/detection-options.js';
 import { shortenNames } from '../loading/folder-loader.js';
@@ -76,16 +76,17 @@ export function validateSession(saved, state) {
  * Every part of the file is decoded and checked before `state` is touched: a part that cannot be
  * decoded or is not the shape serializeSession writes (damaged base64, a list that is not one, a
  * camera without its matrix) throws an Error naming the part, with nothing changed, never half
- * applied. A part that passes can be drawn, saved and exported. A part the file leaves out
- * restores empty, except the board, which stays as it is (as the Detection settings panel does
- * for a file without settings).
+ * applied. A part that passes can be drawn, saved and exported. Frame numbers (detections, sampled
+ * frames, exclusions) come out as numbers: "12" is read as 12, "12.5" refuses the file. A part
+ * the file leaves out restores empty, except the board, which stays as it is (as the Detection
+ * settings panel does for a file without settings).
  */
 export function restoreSession(saved, state) {
     const n = state.views.length, names = state.views.map(v => v.name);
     const has = (key) => saved[key] !== undefined && saved[key] !== null;
     const board = has('board') ? part('board', () => normalizeBoard(object(saved.board))) : state.board;
     const detectionOptions = has('detectionOptions') ? part('detectionOptions', () => normalizeDetectionOptions(object(saved.detectionOptions))) : null;
-    const sampledFrames = has('sampledFrames') ? part('sampledFrames', () => list(saved.sampledFrames).slice()) : [];
+    const sampledFrames = has('sampledFrames') ? part('sampledFrames', () => list(saved.sampledFrames).map(frameNumber)) : [];
     const detections = has('detections') ? part('detections', () => {
         const store = DetectionStore.fromJSON(object(saved.detections));
         if (store.numViews !== n) throw new Error(`${store.numViews} cameras, the session has ${n}`);
@@ -93,7 +94,7 @@ export function restoreSession(saved, state) {
     }) : null;
     const [exclIntrinsics, exclExtrinsics] = part('exclusions', () => {
         const e = has('exclusions') ? object(saved.exclusions) : {};
-        return ['intrinsics', 'extrinsics'].map(k => new Set(e[k] == null ? [] : list(e[k], k)));
+        return ['intrinsics', 'extrinsics'].map(k => new Set(e[k] == null ? [] : part(k, () => list(e[k]).map(frameNumber))));
     });
     const referenceView = has('referenceView') ? part('referenceView', () => viewIndex(saved.referenceView, null, n)) : 0;
     const intrinsics = has('intrinsics') ? part('intrinsics', () => perView(saved.intrinsics, n).map((r, i) => (r === null ? null : intrinsicsRecord(r, names[i])))) : [];

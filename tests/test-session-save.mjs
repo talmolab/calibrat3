@@ -86,8 +86,13 @@ const DAMAGE = [
     ['detections', (f) => { f.detections.frames[0].views.pop(); }],
     ['detections', (f) => { f.detections.frames[1].views[0].corners = b64FromTyped(new Float32Array(6)); }],   // 3 corners, 2 ids
     ['detections', (f) => { f.detections.frames[2].views[0].numMarkers = '2'; }],
+    ['detections', (f) => { f.detections.frames[1].frame = 10.5; }],
+    ['detections', (f) => { f.detections.frames[1].frame = 'ten'; }],
+    ['detections', (f) => { f.detections.frames[2].frame = '10'; }],   // frame 10 twice
+    ['sampledFrames', (f) => { f.sampledFrames[1] = '10.5'; }],
     ['exclusions', (f) => { f.exclusions = [10]; }],
     ['exclusions', (f) => { f.exclusions.intrinsics = '10,20'; }],
+    ['exclusions', (f) => { f.exclusions.extrinsics = [-20]; }],
     ['referenceView', (f) => { f.referenceView = 3; }],
     ['referenceView', (f) => { f.referenceView = 'side'; }],
     ['intrinsics', (f) => { f.intrinsics = { 0: f.intrinsics[0] }; }],
@@ -123,6 +128,20 @@ test('a part of the wrong shape refuses the file, names the part and changes not
         else if (savedNow(s) !== before || s.detections !== detections || s.exclusions.intrinsics !== exclusions) wrong.push(`${what}: refused ("${error.message}") but changed the session`);
     }
     assert.ok(wrong.length === 0, `${wrong.length} of ${DAMAGE.length}:\n${wrong.join('\n')}\n`);
+});
+
+test('frame numbers written as text restore as numbers', () => {
+    // A JSON object key or a Python dict round trip turns frame numbers into text.
+    const file = fileOf(calibratedState());
+    for (const fr of file.detections.frames) fr.frame = String(fr.frame);
+    file.sampledFrames = file.sampledFrames.map(String);
+    file.exclusions = { intrinsics: ['10'], extrinsics: ['20'] };
+    const s = openState();
+    restoreSession(file, s);
+    assert.deepEqual(s.detections.frames(), [0, 10, 20]);
+    assert.ok(s.detections.has(10) && s.exclusions.intrinsics.has(10) && s.exclusions.extrinsics.has(20));
+    assert.deepEqual(s.sampledFrames, [0, 10, 20]);
+    assert.equal(savedNow(s), savedNow(calibratedState()));
 });
 
 test('a file without results restores them empty and keeps the board', () => {

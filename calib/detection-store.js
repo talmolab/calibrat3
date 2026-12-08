@@ -193,19 +193,32 @@ export class DetectionStore {
             if (!fr || typeof fr !== 'object' || !Array.isArray(fr.views) || fr.views.length !== store.numViews) {
                 throw new Error(`frame ${JSON.stringify(fr?.frame)}: not one detection or null per camera`);
             }
-            store.touch(fr.frame);
+            const frame = frameNumber(fr.frame);
+            if (store.has(frame)) throw new Error(`frame ${frame} is listed twice`);
+            store.touch(frame);
             fr.views.forEach((d, v) => {
                 if (d === null) return;
-                const where = `frame ${fr.frame}, ${store.viewNames[v]}`;
+                const where = `frame ${frame}, ${store.viewNames[v]}`;
                 if (typeof d !== 'object' || typeof d.ids !== 'string' || typeof d.corners !== 'string') throw new Error(`${where}: not a detection`);
                 if (![d.numMarkers, d.ms].every(x => x === undefined || x === null || Number.isFinite(x))) throw new Error(`${where}: numMarkers or ms is not a number`);
                 const ids = typedFromB64(d.ids, Int32Array), corners = typedFromB64(d.corners, Float32Array);
                 if (corners.length !== 2 * ids.length) throw new Error(`${where}: ${corners.length / 2} corners for ${ids.length} ids`);
-                store.set(fr.frame, v, { ids, corners, numMarkers: d.numMarkers, ms: d.ms });
+                store.set(frame, v, { ids, corners, numMarkers: d.numMarkers, ms: d.ms });
             });
         }
         return store;
     }
+}
+
+/**
+ * A video frame number read from a file: a whole number >= 0, or one written as text ("12"), as a
+ * JSON object key or a Python dict round trip leaves it; anything else throws. Frames key Maps and
+ * Sets, so a frame kept as text would never match the numbers the rest of the app looks up.
+ */
+export function frameNumber(v) {
+    const n = typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v;
+    if (!Number.isSafeInteger(n) || n < 0) throw new Error(`frame ${JSON.stringify(v)} is not a whole number`);
+    return n;
 }
 
 const EMPTY_I32 = new Int32Array(0);

@@ -77,6 +77,8 @@ const CASES = [
       damage: (s) => { s.detections.viewNames.pop(); for (const fr of s.detections.frames) fr.views.pop(); } },
     { name: 'bundle adjustment without its result', part: 'sba',
       damage: (s) => { s.sba = { config: { engine: 'js' }, meta: {} }; } },
+    { name: 'a detection on frame 2.5', part: 'detections',
+      damage: (s) => { s.detections.frames[1].frame = 2.5; } },
 ];
 
 const browser = await chromium.launch({ headless: !process.env.HEADFUL });

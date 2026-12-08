@@ -59,8 +59,9 @@ Imports: none.
 `set/get/count/has/touch`, `frames()`, `framesForView`, `viewsWithMin`, `commonIds`
 (true intersection), `commonCount`, `cornerForId`, `summary`, `toJSON/fromJSON`
 (base64; `fromJSON` throws on anything `toJSON` does not write: one entry per camera per frame,
-corners for every id), `toPlain/fromPlain` (structured clone for workers). Also `b64FromTyped`,
-`typedFromB64`. Imports: none.
+corners for every id, each frame once), `toPlain/fromPlain` (structured clone for workers). Also
+`b64FromTyped`, `typedFromB64`, `frameNumber` (a frame number from a file: a whole number, or one
+written as text, "12", read as 12; anything else throws). Imports: none.
 
 ### calib/covisibility.js
 `buildCovisibilityGraph(store, minCovisible, excluded)` → `{numViews, edges, pairCounts}`;
@@ -328,8 +329,9 @@ checks it is the shape `serializeSession` writes (board through `normalizeBoard`
 exclusions, reference camera, each camera's intrinsics and extrinsics with every field the stages,
 overlays and exports read, relative poses, SBA result) before it assigns anything, so a file that
 fails throws an error naming the part, with nothing changed; one that passes can be drawn, saved
-and exported. A file without a board keeps the open one. Imports: calib/detection-store,
-calib/board, calib/detection-options.
+and exported. Frame numbers written as text (detections, sampled frames, exclusions) are read as
+numbers through `frameNumber`. A file without a board keeps the open one. Imports:
+calib/detection-store, calib/board, calib/detection-options.
 
 ---
 
@@ -384,7 +386,7 @@ with `--session-out` / `--report` next to the TOML.
 - `test-board`, `test-board-presets`, `test-board-identify`, `test-geometry`, `test-detection-store`, `test-covisibility`,
   `test-frame-selection`, `test-folder-loader`, `test-sba`, `test-toml`, `test-session-save` (a saved session
   restores as it was; each part in a shape the app never writes refuses the file, names the part
-  and changes nothing).
+  and changes nothing; frame numbers written as text restore as numbers).
 - `cli/test-ffmpeg-frames.mjs` (Node only, needs ffmpeg) — ffmpeg frame N is the app's frame N
   on B-frame videos (H.264, fragmented H.264, fragmented HEVC) whose frames show their own
   number as a barcode (`cli/barcode-video.mjs`).
