@@ -231,10 +231,26 @@ try {
                 return !input.disabled && pool.workers.length === (count || pool.autoSize) &&
                     (count ? input.value === String(count) : input.value === '' && input.placeholder === `Auto (${pool.autoSize})`);
             }, { id, key, count }, { timeout: 120000 });
+            if (!count) continue;
+            // A typo the number field cannot parse ("3e") reads as '' there: it must be refused
+            // with a message and leave the pool as it is, not resize it to Auto.
+            await page.fill(`#${id}`, '');
+            await page.locator(`#${id}`).pressSequentially('3e');
+            await page.locator(`#${id}`).press('Tab');   // commits: the field's change event
+            await page.waitForFunction((id) => document.getElementById('errorMsg').style.display === 'block' || document.getElementById(id).disabled, id, { timeout: 10000 })
+                .catch(() => {});
+            const typo = await page.evaluate(({ id, key }) => {
+                const e = document.getElementById('errorMsg');
+                return { message: e.style.display === 'block' ? e.textContent : null,
+                    workers: window.__calibrat3.controllers[key].workers.length, resizing: document.getElementById(id).disabled };
+            }, { id, key });
+            if (!/Worker count must be/.test(typo.message) || typo.workers !== count || typo.resizing)
+                throw new Error(`worker count "3e" must be refused with a message, leaving ${count} workers: ${JSON.stringify(typo)}`);
+            await page.evaluate(() => { document.getElementById('errorMsg').style.display = 'none'; });
         }
     }
     if (await page.evaluate(() => window.__calibrat3.controllers.pool.stats.detections) !== detectedBeforeResize) throw new Error('Resizing ran detection');
-    step('Detect/Calib manual and Auto: top-bar counts agree, busy controls lock independently');
+    step('Detect/Calib manual and Auto: top-bar counts agree, busy controls lock independently, a typo is refused');
 
     // --- re-detect with "every frame" on top of an existing session (state reset path)
     await page.check('#allFramesCheck');

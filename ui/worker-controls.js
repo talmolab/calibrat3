@@ -52,7 +52,8 @@ export function startWorkers() {
     for (const entry of entries) {
         $(entry.id).addEventListener('change', () => {
             if (entry.update || entry.locked || entry.pool.pending.size) return;
-            const input = $(entry.id), count = input.value === '' ? 0 : input.valueAsNumber;
+            // Text the number field cannot parse ("3e") also reads as '': refuse it, not Auto.
+            const input = $(entry.id), count = input.value === '' && !input.validity.badInput ? 0 : input.valueAsNumber;
             if (!Number.isSafeInteger(count) || count < 0) {
                 showError('Worker count must be a nonnegative integer, or empty for Auto.');
                 return;
