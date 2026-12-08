@@ -115,6 +115,31 @@ try {
     if (!toml.includes('[cam_3]') || !toml.includes('rotation = [')) throw new Error('TOML preview incomplete');
     step('TOML preview ok');
 
+    // --- "Load session" refuses a file with a detector setting this version does not take
+    // (as a newer version or a hand edit could write) and changes nothing: here another
+    // calibration of the same videos, which must not replace the open one.
+    const savedNow = () => page.evaluate(async () => {
+        const { serializeSession } = await import('./import-export/session-save.js');
+        const json = serializeSession(window.__calibrat3.state);
+        delete json.created;
+        return JSON.stringify(json);
+    });
+    const settingsPanel = () => page.evaluate(() => ['fastDetectCheck', 'recoverMarkersCheck'].map(id => document.getElementById(id).checked)
+        .concat(['minMarkers', 'minMarkerPerimeterRate', 'markerRefinement', 'adaptiveThreshWinSizeMax'].map(id => document.getElementById(id).value)).join('|'));
+    const keptSession = await savedNow(), keptPanel = await settingsPanel();
+    const refused = JSON.parse(keptSession);
+    for (const r of refused.intrinsics) { r.fx *= 1.25; r.K[0][0] *= 1.25; }
+    refused.extrinsics[1].tvec = refused.extrinsics[1].tvec.map(v => v + 100);
+    refused.detectionOptions = { ...refused.detectionOptions, markerRefinement: 'contour' };
+    await page.setInputFiles('#sessionInput', { name: 'shared.calibrat3.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(refused)) });
+    await page.waitForFunction(() => document.getElementById('errorMsg').style.display === 'block', null, { timeout: 30000 });
+    const refusal = await page.textContent('#errorMsg');
+    if (!/Marker corner refinement/.test(refusal)) throw new Error(`refused session file: the message does not name the setting: ${refusal}`);
+    if (await savedNow() !== keptSession) throw new Error(`a session file the app refused (${refusal}) replaced the open calibration`);
+    if (await settingsPanel() !== keptPanel) throw new Error('a session file the app refused changed the Detection settings panel');
+    await page.evaluate(() => { document.getElementById('errorMsg').style.display = 'none'; });
+    step(`refused session file changed nothing: ${refusal}`);
+
     // --- revert SBA restores the initial reprojection
     await page.click('#revertSbaBtn');
     await waitState(() => window.__calibrat3.state.sbaResult === null && window.__calibrat3.state.reproj !== null, null, { timeout: 60000 });

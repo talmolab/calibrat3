@@ -34,6 +34,8 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
 
 - **`smoke-pipeline.mjs`** — sample session → batch detection → intrinsics →
   extrinsics → bundle adjustment → TOML preview → hotkey navigation/exclusion.
+  "Load session" refusing a file with a detector setting this version does not take
+  leaves the calibration and the Detection settings panel as they were.
   Fails on any page error or `console.error`, and on out-of-range results
   (intrinsic RMS ≥ 5 px, cross-view median ≥ 10 px, SBA cost not reduced).
 - **`save-to-folder.mjs`** — exports land in the session folder. The native folder
