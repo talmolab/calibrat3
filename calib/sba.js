@@ -36,8 +36,10 @@ function sharedFrames(frames, nViews) {
  * pair that joins two halves of the rig in 10 frames keeps one of them or none, and a half whose
  * frames fall between the kept ones is not refined at all. Then each pair first gets
  * `minPairFrames` of its frames (or all it has; fewer when that is over the cap), spread over the
- * recording, and every n-th of the other frames fills the rest of the cap.
- * @returns {{frames:object[], stride:number, forPairs:number}} forPairs: frames kept for the pairs' sake, 0 = every n-th
+ * recording, and every n-th of the other frames fills the rest of the cap. A cap too small for one
+ * frame per pair takes every n-th frame.
+ * @returns {{frames:object[], stride:number, forPairs:number}} stride: the n of "every n-th" over all
+ *   frames; forPairs: frames kept for the pairs' sake, 0 = exactly every stride-th was taken
  */
 export function thinFrames(frames, maxPoints, nViews, minPairFrames = MIN_PAIR_FRAMES) {
     const pointsIn = (idx) => idx.reduce((a, i) => a + frames[i].n, 0);
@@ -58,11 +60,13 @@ export function thinFrames(frames, maxPoints, nViews, minPairFrames = MIN_PAIR_F
         }
         if (pointsIn([...keep]) <= maxPoints) { first = keep; break; }
     }
+    if (!first.size) return pick(even);
     const rest = all.filter(i => !first.has(i)), room = maxPoints - pointsIn([...first]);
     let fill = [];
     for (let n = 1; n <= rest.length; n++) {
-        const every = rest.filter((_, i) => i % n === 0);
-        if (pointsIn(every) <= room) { fill = every; break; }
+        let points = 0;   // summed in steps of n: with no room left this tries every n, too slow over a long recording if each try reads all frames
+        for (let i = 0; i < rest.length; i += n) points += frames[rest[i]].n;
+        if (points <= room) { fill = rest.filter((_, i) => i % n === 0); break; }
     }
     return { ...pick([...first, ...fill].sort((a, b) => a - b)), forPairs: first.size };
 }

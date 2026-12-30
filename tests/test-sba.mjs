@@ -94,6 +94,23 @@ test('the point cap takes exactly every n-th frame when every pair keeps enough'
     assert.deepEqual(thin.frames.map(f => f.frame), frames.filter((_, i) => i % 2 === 0).map(f => f.frame));
 });
 
+test('a point cap too small for one frame per pair takes exactly every n-th frame', () => {
+    const frames = Array.from({ length: 300 }, (_, i) => seenBy(i, i % 2 ? [0, 1] : [2, 3], i % 2 ? 6 : 2));
+    const thin = thinFrames(frames, 7, 4);   // one frame of each pair is 8 points
+    assert.equal(thin.forPairs, 0);
+    assert.deepEqual(thin.frames.map(f => f.frame), frames.filter((_, i) => i % thin.stride === 0).map(f => f.frame));
+});
+
+test('the point cap stays quick on a long recording when the pairs leave no room for other frames', () => {
+    // 110 frames for the three pairs are 440 points: room for 2 more, less than any frame has
+    const frames = Array.from({ length: 60000 }, (_, i) => seenBy(i, i >= 30000 && i < 30010 ? [1, 2] : i < 30000 ? [0, 1] : [2, 3]));
+    const t0 = performance.now();
+    const thin = thinFrames(frames, 442, 4);
+    const ms = performance.now() - t0;
+    assert.equal(thin.frames.length, 110);
+    assert.ok(ms < 2000, `${ms.toFixed(0)} ms`);   // about 5 s when every try reads all frames
+});
+
 test('filterSbaInput drops observations, then points with < 2 observations, and renumbers', () => {
     const inp = prepareSbaInput(reproj, intr, extr);
     const keep = new Uint8Array(inp.observations.length).fill(1);
