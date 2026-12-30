@@ -9,6 +9,64 @@
 
 import { quaternionToMatrix, matrixToRodrigues, toWasmCamera, projectPoint } from './geometry.js';
 
+/** Frames a camera pair keeps, if it has them, when the point cap thins the frames. */
+export const MIN_PAIR_FRAMES = 50;
+
+/** Indices of the frames in which both cameras of a pair see a common point, one list per pair. */
+function sharedFrames(frames, nViews) {
+    const shared = new Map();
+    frames.forEach((rec, i) => {
+        for (let a = 0; a < nViews; a++) for (let b = a + 1; b < nViews; b++) {
+            const va = rec.views[a], vb = rec.views[b];
+            if (!va || !vb) continue;
+            let common = false;
+            for (let k = 0; k < rec.n && !common; k++) common = !!(va.mask[k] && vb.mask[k]);
+            if (!common) continue;
+            const key = a * nViews + b;
+            if (!shared.has(key)) shared.set(key, []);
+            shared.get(key).push(i);
+        }
+    });
+    return [...shared.values()];
+}
+
+/**
+ * Thin the frames to at most `maxPoints` points: every n-th one, unless that leaves a camera pair
+ * with few of the frames it shares. Every n-th frame alone does not look at who sees the board: a
+ * pair that joins two halves of the rig in 10 frames keeps one of them or none, and a half whose
+ * frames fall between the kept ones is not refined at all. Then each pair first gets
+ * `minPairFrames` of its frames (or all it has; fewer when that is over the cap), spread over the
+ * recording, and every n-th of the other frames fills the rest of the cap.
+ * @returns {{frames:object[], stride:number, forPairs:number}} forPairs: frames kept for the pairs' sake, 0 = every n-th
+ */
+export function thinFrames(frames, maxPoints, nViews, minPairFrames = MIN_PAIR_FRAMES) {
+    const pointsIn = (idx) => idx.reduce((a, i) => a + frames[i].n, 0);
+    const all = frames.map((_, i) => i);
+    const stride = Math.ceil(pointsIn(all) / maxPoints);
+    const pick = (idx) => ({ frames: idx.map(i => frames[i]), stride, forPairs: 0 });
+    const even = all.filter(i => i % stride === 0);
+    const pairs = sharedFrames(frames, nViews).sort((x, y) => x.length - y.length);   // fewest first: their frames count for the others too
+    if (pairs.every(list => list.filter(i => i % stride === 0).length >= Math.min(minPairFrames, list.length))) return pick(even);
+
+    let first = new Set();
+    for (let want = minPairFrames; want >= 1; want = Math.floor(want / 2)) {
+        const keep = new Set();
+        for (const list of pairs) {
+            const left = list.filter(i => !keep.has(i));
+            const need = Math.min(want, list.length) - (list.length - left.length);
+            for (let j = 0; j < need; j++) keep.add(left[Math.floor(j * left.length / need)]);
+        }
+        if (pointsIn([...keep]) <= maxPoints) { first = keep; break; }
+    }
+    const rest = all.filter(i => !first.has(i)), room = maxPoints - pointsIn([...first]);
+    let fill = [];
+    for (let n = 1; n <= rest.length; n++) {
+        const every = rest.filter((_, i) => i % n === 0);
+        if (pointsIn(every) <= room) { fill = every; break; }
+    }
+    return { ...pick([...first, ...fill].sort((a, b) => a - b)), forPairs: first.size };
+}
+
 /**
  * @param {{frames: object[]}} reproj result of computeCrossViewReprojection
  * @param {Array<{K,dist}>} intrinsics per view
@@ -34,9 +92,10 @@ export function prepareSbaInput(reproj, intrinsics, extrinsics, opts = {}) {
     let frames = reproj.frames.filter(r => !excluded.has(r.frame) && r.numObs > 0);
     const totalPoints = frames.reduce((a, r) => a + r.n, 0);
     let frameStride = 1;
+    let framesForPairs = 0;
     if (maxPoints > 0 && totalPoints > maxPoints) {
-        frameStride = Math.ceil(totalPoints / maxPoints);
-        frames = frames.filter((_, i) => i % frameStride === 0);
+        const thin = thinFrames(frames, maxPoints, nViews, opts.minPairFrames);
+        frames = thin.frames; frameStride = thin.stride; framesForPairs = thin.forPairs;
     }
 
     const points = [], observations = [], pointToFrame = [], pointIds = [], pointErr = [];
@@ -65,7 +124,7 @@ export function prepareSbaInput(reproj, intrinsics, extrinsics, opts = {}) {
     return {
         cameras, points, observations, point_to_frame: pointToFrame,
         meta: {
-            cameraViews, pointIds, pointErr, frameStride,
+            cameraViews, pointIds, pointErr, frameStride, framesForPairs,
             numCameras: cameras.length, numPoints: points.length, numObservations: observations.length,
             numFrames: frames.length,
         },

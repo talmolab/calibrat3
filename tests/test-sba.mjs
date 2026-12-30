@@ -1,5 +1,5 @@
 import { test, run, assert, approx } from './harness.mjs';
-import { prepareSbaInput, filterSbaInput, evaluateSbaObservations, outlierSchedule, applySbaResults, sbaReferenceIndex, pairErrorBounds } from '../calib/sba.js';
+import { prepareSbaInput, filterSbaInput, evaluateSbaObservations, outlierSchedule, applySbaResults, sbaReferenceIndex, pairErrorBounds, thinFrames, MIN_PAIR_FRAMES } from '../calib/sba.js';
 import { matrixToQuaternion, rodriguesToMatrix, projectPoint } from '../calib/geometry.js';
 
 // Two calibrated cameras, three frames, a handful of points with known errors.
@@ -47,6 +47,51 @@ test('prepareSbaInput honours excluded frames and the point cap', () => {
     const b = prepareSbaInput(reproj, intr, extr, { maxPoints: 4 });
     assert.ok(b.meta.frameStride >= 2);
     assert.ok(b.points.length <= 4);
+});
+
+// A frame of 4 points seen by the given cameras of a 4-camera rig, every error 0.1 px.
+function seenBy(frame, cams, n = 4) {
+    const r = { frame, n, ids: Int32Array.from({ length: n }, (_, i) => i), xyz: new Float64Array(3 * n).fill(900), views: [null, null, null, null], numObs: cams.length * n };
+    for (const v of cams) r.views[v] = { mask: new Uint8Array(n).fill(1), det: new Float32Array(2 * n), err: new Float32Array(n).fill(0.1) };
+    return r;
+}
+const four = { intr: Array(4).fill(intr[0]), extr: Array(4).fill(extr[0]) };
+const framesOf = (input, ...cams) => {   // the frames in which all of `cams` see a point of the input
+    const at = input.points.map(() => new Set());
+    input.observations.forEach(o => at[o.point_idx].add(o.camera_idx));
+    return new Set(input.point_to_frame.filter((_, p) => cams.every(c => at[p].has(c))));
+};
+
+test('the point cap keeps the few frames that join two halves of the rig', () => {
+    // cameras 0, 1 see the board, then 2, 3; cameras 1 and 2 share 10 frames in between
+    const frames = Array.from({ length: 1000 }, (_, i) => seenBy(i, i >= 500 && i < 510 ? [1, 2] : i < 500 ? [0, 1] : [2, 3]));
+    const inp = prepareSbaInput({ frames, summary: {} }, four.intr, four.extr, { maxPoints: 600 });
+    assert.equal(framesOf(inp, 1, 2).size, 10);   // every 7th frame would keep 1 or 2 of them
+    assert.ok(framesOf(inp, 0, 1).size >= MIN_PAIR_FRAMES && framesOf(inp, 2, 3).size >= MIN_PAIR_FRAMES);
+    assert.ok(inp.points.length <= 600, `${inp.points.length} points`);
+});
+
+test('the point cap does not leave out the cameras whose frames fall between the kept ones', () => {
+    const frames = Array.from({ length: 300 }, (_, i) => seenBy(i, i % 2 ? [0, 1] : [2, 3]));
+    const inp = prepareSbaInput({ frames, summary: {} }, four.intr, four.extr, { maxPoints: 600 });
+    assert.equal(inp.meta.frameStride, 2);
+    assert.ok(framesOf(inp, 0, 1).size >= MIN_PAIR_FRAMES && framesOf(inp, 2, 3).size >= MIN_PAIR_FRAMES);
+    assert.ok(inp.points.length <= 600, `${inp.points.length} points`);
+});
+
+test('the point cap holds, and no pair is left out, when the pairs cannot all have their share', () => {
+    const frames = Array.from({ length: 300 }, (_, i) => seenBy(i, i % 2 ? [0, 1] : [2, 3]));
+    const inp = prepareSbaInput({ frames, summary: {} }, four.intr, four.extr, { maxPoints: 80 });
+    assert.ok(inp.points.length <= 80, `${inp.points.length} points`);
+    assert.ok(framesOf(inp, 0, 1).size >= 6 && framesOf(inp, 2, 3).size >= 6);
+});
+
+test('the point cap takes exactly every n-th frame when every pair keeps enough', () => {
+    const frames = Array.from({ length: 400 }, (_, i) => seenBy(i, [0, 1, 2, 3]));
+    const thin = thinFrames(frames, 800, 4);
+    assert.equal(thin.stride, 2);
+    assert.equal(thin.forPairs, 0);
+    assert.deepEqual(thin.frames.map(f => f.frame), frames.filter((_, i) => i % 2 === 0).map(f => f.frame));
 });
 
 test('filterSbaInput drops observations, then points with < 2 observations, and renumbers', () => {
