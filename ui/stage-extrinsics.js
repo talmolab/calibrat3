@@ -38,7 +38,7 @@ export function setupExtrinsicsStage() {
     on('exclusions-changed', ({ kind }) => { if (kind === 'extrinsics') refreshExclusionViews(); });
     on('intrinsics-changed', () => { hideResults(); });
     on('detections-changed', () => { hideResults(); setEnabled('computeExtrinsicsBtn', false); });
-    on('session-loaded', () => { hideResults(); setEnabled('computeExtrinsicsBtn', false); setStageStatus('stage4', 'Waiting for intrinsics'); });
+    on('session-closed', () => { hideResults(); setEnabled('computeExtrinsicsBtn', false); setStageStatus('stage4', 'Waiting for intrinsics'); });
 }
 
 /** Strip + swarm plot + histogram + gallery bound to one reprojection result. */

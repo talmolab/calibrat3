@@ -162,7 +162,9 @@ exclusions{intrinsics,extrinsics}, overlays, activeExclusion), `controllers`
 `resetDownstreamOfDetection`. Exposes `window.__calibrat3`. Imports: calib/board.
 
 ### ui/events.js
-`on(type, fn)`, `emit(type, payload)`. Event names documented in the file header.
+`on(type, fn)`, `emit(type, payload)`. Event names documented in the file header. `session-closed`
+comes as soon as another session starts to open: every stage clears what it shows of the old one
+there, not at `session-loaded`, which never comes when no video opens.
 
 ### ui/session-claims.js
 Which session `state` holds, and which running work belongs to it; no DOM. `sessionClaims.request(onLost)`
@@ -184,8 +186,8 @@ Imports: log-panel, session-claims.
 
 ### ui/video-panel.js
 `setupVideoPanel()` (VideoController, transport, seekbar, overlay toggles, resize
-handle), `loadSession(sessionDesc, claim)` (opens decoders in parallel, builds
-canvases, emits `session-loaded`; stops, writing nothing more, when a
+handle), `loadSession(sessionDesc, claim)` (closes the open session and emits `session-closed`, opens
+decoders in parallel, builds canvases, emits `session-loaded`; stops, writing nothing more, when a
 later request takes over), `updateFrameInfo`, `registerKeyHandler`.
 Imports: app-state, loading/video, log-panel, stages, overlays, events.
 

@@ -49,6 +49,13 @@ export function setupVideoPanel() {
     bind('ovExtrinsics', 'extrinsics');
 
     setupResizeHandle();
+    on('session-closed', () => {
+        for (const id of ['detectCurrentBtn', 'runDetectionBtn', 'exportBoardBtn']) setEnabled(id, false);
+        setStageStatus('stage2', 'Waiting for videos');
+        $('totalFrames').textContent = '0';
+        $('referenceCamera').replaceChildren();
+        updateFrameInfo(0);
+    });
     on('exclusions-changed', () => updateFrameInfo(state.currentFrame));
     on('detections-changed', () => updateFrameInfo(state.currentFrame));
     on('intrinsics-changed', () => updateFrameInfo(state.currentFrame));
@@ -69,7 +76,12 @@ export async function loadSession(session, claim) {
     vc.abandonSeek();
     for (const v of state.views) { try { v.decoder.close(); } catch (_) { /* */ } }
     state.views = [];
+    state.totalFrames = 0;
+    state.currentFrame = 0;
     resetCalibrationState();
+    // At once, not when the new videos are open: that can take a while, or come to nothing, and
+    // the old session's results on screen could no longer be saved or exported.
+    emit('session-closed', {});
     state.sessionName = session.rootName || 'session';
     state.sessionLayout = session.layout;
     state.sessionDirHandle = session.dirHandle || null;

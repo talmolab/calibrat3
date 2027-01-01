@@ -375,6 +375,8 @@ PRs show the jobs as skipped. Don't "fix" this with `pull_request_target` (fork 
   pattern (wrap the module in a plain object) as in both workers / `loading/opencv-ready.js`.
 - `pool.detect()` transfers the image: never pass a cached `ImageBitmap` from the
   decoder LRU — `createImageBitmap(bitmap)` a copy first (see `detectCurrentFrame`).
+- Clear what a stage shows of a session on `session-closed`, not on `session-loaded`: `state` is
+  empty from the first on, and the second never comes when none of the videos opens.
 - Interactive seeks during a batch run share the decoder queue per view; the GOP
   iterator holds the queue while a GOP is in flight, so a seek waits at most one GOP.
 - `calibrateCameraExtended` cost is superlinear in frames; `Max frames / camera`

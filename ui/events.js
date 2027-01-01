@@ -3,7 +3,8 @@
  * each other without importing each other.
  *
  * Events:
- *   'session-loaded'        {}                 videos are open, state.views populated
+ *   'session-closed'        {}                 another session is being opened: `state` holds no videos and no results any more
+ *   'session-loaded'        {}                 videos are open, state.views populated (always after 'session-closed'; not when none could be opened)
  *   'frame'                 {frame}            current frame rendered
  *   'board-changed'         {board}
  *   'detections-changed'    {}                 batch detection finished / store replaced

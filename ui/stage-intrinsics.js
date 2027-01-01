@@ -44,7 +44,7 @@ export function setupIntrinsicsStage() {
     on('frame', ({ frame }) => { strip.setCurrent(frame); gallery.setCurrent(frame); galleryBest.setCurrent(frame); });
     on('exclusions-changed', ({ kind }) => { if (kind === 'intrinsics') refreshExclusionViews(); });
     on('detections-changed', () => { $('intrinsicsResults').style.display = 'none'; setStageStatus('stage3', 'Ready'); });
-    on('session-loaded', () => { $('intrinsicsResults').style.display = 'none'; setStageStatus('stage3', 'Waiting for detections'); setEnabled('computeIntrinsicsBtn', false); });
+    on('session-closed', () => { $('intrinsicsResults').style.display = 'none'; setStageStatus('stage3', 'Waiting for detections'); setEnabled('computeIntrinsicsBtn', false); });
 }
 
 function setActive() { if (state.activeExclusion !== 'intrinsics') { state.activeExclusion = 'intrinsics'; emit('active-exclusion', { kind: 'intrinsics' }); } }

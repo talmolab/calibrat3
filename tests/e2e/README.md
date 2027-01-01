@@ -87,7 +87,10 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   files or opening its videos (the server's answer is held): a double click on Load sample session
   opens four views, the last one asked for is the one open, a folder without videos stops nothing,
   and a saved session waits for the open before it and is not applied to one asked for after it.
-  Both share `session-helpers.mjs` and start `python3 server.py` on a free port unless `BASE`
+- **`failed-open-closes-session.mjs`** — opening a session none of whose videos opens, over a
+  calibrated one: the old results leave the screen and Save session is off, also while a session
+  is still opening.
+  These three share `session-helpers.mjs` and start `python3 server.py` on a free port unless `BASE`
   is set.
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app
   on the same session. (1) Frame numbering: H.264 B-frame videos whose frames show their own

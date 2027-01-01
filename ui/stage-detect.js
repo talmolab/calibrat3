@@ -73,7 +73,8 @@ export function setupDetectStage() {
         emptyText: 'No frames match the filter',
     });
 
-    on('session-loaded', () => { autoObservations = null; updateSamplingInfo(); buildTableColumns(); state.liveDetection = null; $('detectionResults').style.display = 'none'; $('detectCurrentResult').textContent = ''; });
+    on('session-closed', () => { autoObservations = null; updateSamplingInfo(); $('detectionResults').style.display = 'none'; $('detectCurrentResult').textContent = ''; });
+    on('session-loaded', () => { updateSamplingInfo(); buildTableColumns(); });
     on('frame', ({ frame }) => { strip.setCurrent(frame); if (state.detections && state.detections.has(frame)) table.setSelected(frame, { scroll: true }); });
 
     registerKeyHandler((e) => {
