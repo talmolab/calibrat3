@@ -118,8 +118,9 @@ robust losses; reference camera fixed; metric scale re-anchored to the board whe
 rigidity term is off. Also exports `projectWithJacobian`. Imports: geometry, board.
 
 ### calib/sba.js
-`prepareSbaInput(reproj, intrinsics, extrinsics, {excludedFrames, maxPoints})` (with
-`meta.pointErr` per point), `filterSbaInput(input, keepMask)`, `evaluateSbaObservations`,
+`prepareSbaInput(reproj, intrinsics, extrinsics, {excludedFrames, maxPoints, minPairFrames})`
+(with `meta.pointErr` per point), `thinFrames(frames, maxPoints, nViews, minPairFrames)` (the
+point cap: every n-th frame, but each camera pair keeps `MIN_PAIR_FRAMES` of its own), `filterSbaInput(input, keepMask)`, `evaluateSbaObservations`,
 `outlierSchedule(start, end, rounds)`, `sbaReferenceIndex`, `applySbaResults(result,
 input, intrinsics, extrinsics)` → new arrays, `pairErrorBounds`, `DEFAULT_SBA_CONFIG`
 (engine `js`, model `fxfy-c-k1-k2`, loss none). Imports: geometry.
