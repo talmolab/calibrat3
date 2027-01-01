@@ -16,6 +16,7 @@ import { startWorkers } from '../ui/worker-controls.js';
 import { loadSampleSession, pickSessionFolder, scanFileList } from '../loading/folder-loader.js';
 import { validateSession, restoreSession } from '../import-export/session-save.js';
 import { emit } from '../ui/events.js';
+import { sessionClaims } from '../ui/session-claims.js';
 import { setupGalleryToggles } from '../ui/gallery.js';
 
 export function initApp() {
@@ -108,6 +109,7 @@ async function loadSavedSession(saved) {
     const { ok, problems } = validateSession(saved, state);
     if (!ok) { showError(`Session does not match the open videos: ${problems.join('; ')}`); return; }
     restoreSession(saved, state);
+    sessionClaims.request().take();   // only now: a file that is refused leaves a running calibration step alone
     if (saved.board != null) setBoardForm(state.board, 'saved session');   // a file without a board leaves the form as it is
     setDetectionForm(state.detectionOptions);
     $('referenceCamera').value = String(state.referenceView);

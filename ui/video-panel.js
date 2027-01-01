@@ -10,6 +10,7 @@ import { log, fmtMs } from './log-panel.js';
 import { $, el, setStageStatus, expandStage, showError, hideError, setEnabled } from './stages.js';
 import { drawAllOverlays } from './overlays.js';
 import { emit, on } from './events.js';
+import { sessionClaims } from './session-claims.js';
 
 const keyHandlers = [];   // [(e) => boolean]
 const BITMAP_BUDGET = 640 * 1024 * 1024;   // total ImageBitmap cache across all views
@@ -71,6 +72,7 @@ async function loadSessionImpl(session) {
     for (const v of state.views) { try { v.decoder.close(); } catch (_) { /* */ } }
     state.views = [];
     resetCalibrationState();
+    sessionClaims.request().take();   // a calibration step still running was for the session closed here
     state.sessionName = session.rootName || 'session';
     state.sessionLayout = session.layout;
     state.sessionDirHandle = session.dirHandle || null;

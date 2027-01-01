@@ -144,7 +144,7 @@ redraws every stage, the TOML preview and the export buttons from the restored s
 the file leaves out too (a file without detections clears the open session's results from the
 screen); a file without a board leaves the board form as it is.
 Imports: ui/app-state, ui/log-panel, ui/stages, ui/video-panel, ui/stage-*, ui/events,
-ui/worker-controls, loading/folder-loader, import-export/session-save.
+ui/session-claims, ui/worker-controls, loading/folder-loader, import-export/session-save.
 
 ---
 
@@ -161,14 +161,23 @@ exclusions{intrinsics,extrinsics}, overlays, activeExclusion), `controllers`
 ### ui/events.js
 `on(type, fn)`, `emit(type, payload)`. Event names documented in the file header.
 
+### ui/session-claims.js
+Which session `state` holds, and which running work belongs to it; no DOM. `sessionClaims.request(onLost)`
+for an open or a saved session's load, `sessionClaims.work(onLost)` for a calibration step. A claim has
+`take()` (replace the session: running work and earlier requests lose their claims), `lost`, `check()`
+(throws `SessionReplaced`; call it right after each `await`, before writing), `earlier()`,
+`afterEarlier()` and `end()`. Imports: none.
+
 ### ui/log-panel.js
 Ring-buffer log with rAF-batched DOM flush. `initLogPanel`, `log(msg, level)`,
 `debug`, `onLog`, `dumpLog`, `clearLog`, `setVerbose`, `fmtMs`.
 
 ### ui/stages.js
 `toggleStage/expandStage/collapseStage`, `setStageStatus`, `setupStageHeaders`,
-`Progress` (rAF-coalesced bar: show/set/hide/fail), `showError/hideError`, `$`, `el`,
-`numInput/intInput`, `setEnabled`, `errorColor`, `nextTick`.
+`Progress` (rAF-coalesced bar: show/set/hide/fail/cancel), `claimStep(name, progress)` (a calibration
+step's claim on the open session: when that is replaced, the bar goes and the log says the result is
+dropped), `showError/hideError`, `$`, `el`, `numInput/intInput`, `setEnabled`, `errorColor`, `nextTick`.
+Imports: log-panel, session-claims.
 
 ### ui/video-panel.js
 `setupVideoPanel()` (VideoController, transport, seekbar, overlay toggles, resize
@@ -224,7 +233,8 @@ calib/board-identify, calib/frame-selection, calib/detection-options, log-panel,
 events, video-panel, worker-controls.
 
 ### ui/stage-intrinsics.js
-`setupIntrinsicsStage`, `computeIntrinsics` (per-camera worker requests with progress),
+`setupIntrinsicsStage`, `computeIntrinsics` (per-camera worker requests with progress; drops its
+result when another session was opened meanwhile, as do the extrinsics, bundle adjustment and revert),
 `renderResults` (table, strip of max error, swarm, gallery), `toggleIntrinsicsExclusion`,
 `stepWorst`. Imports: app-state, log-panel, stages, frame-strip, plots, gallery, events.
 
@@ -392,7 +402,8 @@ with `--session-out` / `--report` next to the TOML.
 - `test-board`, `test-board-presets`, `test-board-identify`, `test-geometry`, `test-detection-store`, `test-covisibility`,
   `test-frame-selection`, `test-folder-loader`, `test-sba`, `test-toml`, `test-session-save` (a saved session
   restores as it was; each part in a shape the app never writes refuses the file, names the part
-  and changes nothing; frame numbers written as text restore as numbers).
+  and changes nothing; frame numbers written as text restore as numbers), `test-session-claims` (who
+  owns the state when opens, saved sessions and running steps overlap, in every order).
 - `cli/test-ffmpeg-frames.mjs` (Node only, needs ffmpeg) — ffmpeg frame N is the app's frame N
   on B-frame videos (H.264, fragmented H.264, fragmented HEVC) whose frames show their own
   number as a barcode (`cli/barcode-video.mjs`).

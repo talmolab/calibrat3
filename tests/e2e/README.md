@@ -78,6 +78,13 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   after loading it with only the videos open: stage statuses, result sections, exclusion counts,
   TOML preview, Compute / Save / Export buttons. `BASE` (default: starts `python3 server.py` on
   a free port).
+- **`session-replaced-while-calibrating.mjs`** — another session opened or loaded while Compute
+  intrinsics, Compute extrinsics, bundle adjustment or Revert waits for a worker, once for each
+  request they wait for (the worker's real answer is held back until the other session is in):
+  what Save session writes and the screen stay that session's. A refused file or a folder without
+  videos leaves the running step to end as usual.
+  Uses `session-helpers.mjs` and starts `python3 server.py` on a free port unless `BASE`
+  is set.
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app
   on the same session. (1) Frame numbering: H.264 B-frame videos whose frames show their own
   number (regular and fragmented MP4) decoded by the app's `OnDemandVideoDecoder` and by

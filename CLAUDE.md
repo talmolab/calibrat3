@@ -91,6 +91,14 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    fit (default 50) and every valid frame is only *evaluated* afterwards.
 3. **The main thread never loads OpenCV.** Overlays reproject with pure-JS
    `calib/geometry.js` (`projectPoints` from stored rvec/tvec).
+3a. **Work that waits holds a claim on the session it is for** (`ui/session-claims.js`). The
+   buttons that open and load sessions stay enabled while a calibration step runs, so the
+   session can be another one by the time a worker answers. A step takes a claim at its start
+   (`claimStep`), calls `claim.check()` right after every `await` and only then writes to `state`
+   or the screen, and ends the claim in a `finally`. Opens and saved sessions are requests: the
+   last one asked for wins, whichever is ready first, and only `claim.take()` replaces the
+   session, so a folder without videos or a refused file stops nothing. A new step that awaits
+   does the same. Batch detection does not yet (it has its own abort signal, for Cancel only).
 4. **Nothing per-frame in the DOM.** Frame strip (canvas), virtualized table
    (`ui/virtual-table.js`), swarm plots with one dot per frame per camera and a
    grid-bucketed hover index, galleries capped at 40 cards with lazy thumbnails.
