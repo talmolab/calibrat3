@@ -63,8 +63,13 @@ export async function openApp(browser, base, { query = '', init = null } = {}) {
     page.on('pageerror', (e) => page.errors.push(`page error: ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error') page.errors.push(`console.error: ${m.text()}`); if (process.env.VERBOSE) console.log(`   [${m.type()}] ${m.text()}`); });
     if (init) await page.addInitScript(init);
+    const lost = [];
+    page.on('requestfailed', (r) => lost.push(`${r.url().replace(base, '')} (${r.failure()?.errorText})`));
     await page.goto(`${base}/index.html${query}`, { waitUntil: 'load' });
-    await page.waitForFunction(() => document.getElementById('workerStatus').classList.contains('ok'), null, { timeout: 120000 });
+    // Ready or failed: workers that could not start say so at once, and waiting for "ready" alone would hide why.
+    await page.waitForFunction(() => /\b(ok|err)\b/.test(document.getElementById('workerStatus').className), null, { timeout: 120000 }).catch(() => {});
+    const status = await page.evaluate(() => { const e = document.getElementById('workerStatus'); return e.classList.contains('ok') ? null : e.textContent; });
+    if (status) throw new Error(`the app's workers did not start ("${status}"). Requests that failed: ${lost.join(', ') || 'none'}. Errors: ${page.errors.join(' | ') || 'none'}. Log: ${(await logText(page)).split('\n').slice(-4).join(' | ')}`);
     return page;
 }
 
