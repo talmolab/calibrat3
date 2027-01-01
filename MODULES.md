@@ -141,7 +141,8 @@ defaults); `fmtMs`. Imports: sba, geometry.
 `initApp()` — wires log panel, stages, video panel, loaders (sample / folder / saved
 session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`. Every open and every
 saved session's load goes through `asked`, which holds its claim (ui/session-claims) from the click
-until it has ended: the last session asked for is the one open. A restored session
+until it has ended: the last session asked for is the one open, and a saved session waits for the
+opens asked for before it. A restored session
 redraws every stage, the TOML preview and the export buttons from the restored state, the parts
 the file leaves out too (a file without detections clears the open session's results from the
 screen); a file without a board leaves the board form as it is.

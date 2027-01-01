@@ -61,14 +61,8 @@ export function setupVideoPanel() {
  * took over meanwhile (that one owns `state` and the screen then, so nothing here touches them).
  * @param {{views:Array<{name,source,path}>, board?:object, layout:string, rootName?:string, notes?:string[]}} session
  */
-export function loadSession(session, claim) {
-    if (!claim.take()) return Promise.resolve(false);
-    const p = loadSessionImpl(session, claim);
-    state.sessionLoading = p.finally(() => { if (state.sessionLoading === p) state.sessionLoading = null; });
-    return p;
-}
-
-async function loadSessionImpl(session, claim) {
+export async function loadSession(session, claim) {
+    if (!claim.take()) return false;
     hideError();
     const vc = controllers.video;
     if (state.isPlaying) vc.stopPlayback();

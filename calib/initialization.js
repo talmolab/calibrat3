@@ -76,15 +76,19 @@ function setupLoaders() {
 /**
  * Run an open or a saved session's load the user asked for just now. `run(claim)` gets its claim on
  * `state`; if something asked for later takes the state first, this one ends with a line in the log
- * and no error banner.
+ * and no error banner. state.sessionLoading is its promise, until it has ended.
  */
-async function asked(what, failed, run) {
+function asked(what, failed, run) {
     const claim = sessionClaims.request(() => log(`${what} is not opened: another session was asked for after it`, 'warn'));
-    try { await run(claim); }
-    catch (e) {
-        if (!claim.lost) showError(`${failed}: ${e.message}`);
-        log(e.stack || e.message, claim.lost ? 'debug' : 'error');
-    } finally { claim.end(); }
+    const p = (async () => {
+        try { await run(claim); }
+        catch (e) {
+            if (!claim.lost) showError(`${failed}: ${e.message}`);
+            log(e.stack || e.message, claim.lost ? 'debug' : 'error');
+        } finally { claim.end(); }
+    })();
+    state.sessionLoading = p;
+    p.then(() => { if (state.sessionLoading === p) state.sessionLoading = null; });
 }
 
 /** Open the session `find` locates (a folder scan, the sample's files and its board.toml). Resolves to true once it is open, its board in the form. */
@@ -107,10 +111,14 @@ async function openSession(claim, find) {
     return ok;
 }
 
-/** Restore a saved session: requires the same videos to be open (or opens them via a folder pick). */
+/**
+ * Restore a saved session: requires the same videos to be open (or opens them via a folder pick).
+ * Chosen while a session is still opening (its folder being scanned included), it waits for that one.
+ */
 async function loadSavedSession(claim, saved) {
     if (saved.app !== 'calibrat3') throw new Error('not a calibrat3 session file');
-    if (state.sessionLoading) await state.sessionLoading;   // a folder load may still be finishing
+    if (claim.earlier().length) log(`Session "${saved.session?.name}" is loaded once the session that is still opening is open`);
+    await claim.afterEarlier();
     if (claim.lost) return;
     if (state.views.length === 0) {
         log(`Session "${saved.session?.name}" needs its videos: pick the session folder`, 'warn');

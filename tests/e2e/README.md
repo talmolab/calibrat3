@@ -85,7 +85,8 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   videos leaves the running step to end as usual.
 - **`overlapping-session-opens.mjs`** — a session asked for while another is still finding its
   files or opening its videos (the server's answer is held): a double click on Load sample session
-  opens four views, the last one asked for is the one open, a folder without videos stops nothing.
+  opens four views, the last one asked for is the one open, a folder without videos stops nothing,
+  and a saved session waits for the open before it and is not applied to one asked for after it.
   Both share `session-helpers.mjs` and start `python3 server.py` on a free port unless `BASE`
   is set.
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app
