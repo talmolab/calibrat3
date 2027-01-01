@@ -69,7 +69,10 @@ export async function openApp(browser, base, { query = '', init = null } = {}) {
     // Ready or failed: workers that could not start say so at once, and waiting for "ready" alone would hide why.
     await page.waitForFunction(() => /\b(ok|err)\b/.test(document.getElementById('workerStatus').className), null, { timeout: 120000 }).catch(() => {});
     const status = await page.evaluate(() => { const e = document.getElementById('workerStatus'); return e.classList.contains('ok') ? null : e.textContent; });
-    if (status) throw new Error(`the app's workers did not start ("${status}"). Requests that failed: ${lost.join(', ') || 'none'}. Errors: ${page.errors.join(' | ') || 'none'}. Log: ${(await logText(page)).split('\n').slice(-4).join(' | ')}`);
+    if (status) {
+        await page.waitForTimeout(1000);   // the error banner and the console come just after the status
+        throw new Error(`the app's workers did not start ("${status}"): ${await banner(page)}. Requests that failed: ${lost.join(', ') || 'none'}. Errors: ${page.errors.join(' | ') || 'none'}`);
+    }
     return page;
 }
 
