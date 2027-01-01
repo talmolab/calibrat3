@@ -83,7 +83,10 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   request they wait for (the worker's real answer is held back until the other session is in):
   what Save session writes and the screen stay that session's. A refused file or a folder without
   videos leaves the running step to end as usual.
-  Uses `session-helpers.mjs` and starts `python3 server.py` on a free port unless `BASE`
+- **`overlapping-session-opens.mjs`** — a session asked for while another is still finding its
+  files or opening its videos (the server's answer is held): a double click on Load sample session
+  opens four views, the last one asked for is the one open, a folder without videos stops nothing.
+  Both share `session-helpers.mjs` and start `python3 server.py` on a free port unless `BASE`
   is set.
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app
   on the same session. (1) Frame numbering: H.264 B-frame videos whose frames show their own

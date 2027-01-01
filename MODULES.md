@@ -139,7 +139,9 @@ defaults); `fmtMs`. Imports: sba, geometry.
 
 ### calib/initialization.js
 `initApp()` — wires log panel, stages, video panel, loaders (sample / folder / saved
-session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`. A restored session
+session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`. Every open and every
+saved session's load goes through `asked`, which holds its claim (ui/session-claims) from the click
+until it has ended: the last session asked for is the one open. A restored session
 redraws every stage, the TOML preview and the export buttons from the restored state, the parts
 the file leaves out too (a file without detections clears the open session's results from the
 screen); a file without a board leaves the board form as it is.
@@ -181,8 +183,9 @@ Imports: log-panel, session-claims.
 
 ### ui/video-panel.js
 `setupVideoPanel()` (VideoController, transport, seekbar, overlay toggles, resize
-handle), `loadSession(sessionDesc)` (opens decoders in parallel, builds canvases,
-emits `session-loaded`), `updateFrameInfo`, `registerKeyHandler`.
+handle), `loadSession(sessionDesc, claim)` (opens decoders in parallel, builds
+canvases, emits `session-loaded`; stops, writing nothing more, when a
+later request takes over), `updateFrameInfo`, `registerKeyHandler`.
 Imports: app-state, loading/video, log-panel, stages, overlays, events.
 
 ### ui/worker-controls.js
@@ -311,7 +314,8 @@ A pool that failed to start is dropped, so the next `resize`, `init` or `request
 ### loading/folder-loader.js
 `buildSession(entries)` (flat / nested layouts, board.toml discovery),
 `scanDirectoryHandle` (keeps the folder as `session.dirHandle`), `scanFileList`,
-`pickSessionFolder`, `loadSampleSession`, `VIDEO_EXT`. Imports: import-export/toml.
+`pickSessionFolder` (the picker alone: `{handle}` for `scanDirectoryHandle`), `loadSampleSession`,
+`VIDEO_EXT`. Imports: import-export/toml.
 
 ### loading/opencv-ready.js
 `waitForOpenCV(cvGlobal)` — resolves the initialized module for either UMD flavour.

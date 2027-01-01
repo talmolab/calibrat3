@@ -127,12 +127,11 @@ export async function scanFileList(fileList) {
     return session;
 }
 
-/** Open the directory picker (Chromium) and scan it. Returns null if cancelled. */
+/** Open the directory picker (Chromium). Returns {handle} (for scanDirectoryHandle), null if cancelled, or {unsupported: true}. */
 export async function pickSessionFolder() {
     if (!('showDirectoryPicker' in window)) return { unsupported: true };
     try {
-        const handle = await window.showDirectoryPicker({ mode: 'read' });
-        return await scanDirectoryHandle(handle);
+        return { handle: await window.showDirectoryPicker({ mode: 'read' }) };
     } catch (e) {
         if (e.name === 'AbortError') return null;
         throw e;
