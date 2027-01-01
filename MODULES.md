@@ -142,7 +142,8 @@ defaults); `fmtMs`. Imports: sba, geometry.
 session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`. Every open and every
 saved session's load goes through `asked`, which holds its claim (ui/session-claims) from the click
 until it has ended: the last session asked for is the one open, and a saved session waits for the
-opens asked for before it. A restored session
+opens asked for before it. `useSessionBoard` fills the board form from board.toml, or reports one
+that could not be read (error banner) or is not there (log). A restored session
 redraws every stage, the TOML preview and the export buttons from the restored state, the parts
 the file leaves out too (a file without detections clears the open session's results from the
 screen); a file without a board leaves the board form as it is.
@@ -226,7 +227,9 @@ base). Colormaps `viridisLike`, `errorColormap`.
 
 ### ui/stage-detect.js
 Board form (`getBoardFromForm`, `setBoardForm`: also selects the preset the values are, or
-Auto for board.toml `preset = "auto"`), the Board preset select (Custom / Auto / the calib.io
+Auto for board.toml `preset = "auto"`; a file's board goes when its session closes, and the form is
+again what it was before, unless the user has changed it since; `setBoardSource`, the note beside
+"Board"), the Board preset select (Custom / Auto / the calib.io
 boards; a preset fills and locks the fields; `boardPresetChoice`), `?board=` / `?square=`
 URL parameters (`boardSetByUrl`: a URL board wins over board.toml), Auto (`resolvePreset`
 before the pattern probe: `pool.markers` on the current frame then up to 11 more, through
@@ -318,7 +321,8 @@ A pool that failed to start is dropped, so the next `resize`, `init` or `request
 `buildSession(entries)` (flat / nested layouts, board.toml discovery),
 `scanDirectoryHandle` (keeps the folder as `session.dirHandle`), `scanFileList`,
 `pickSessionFolder` (the picker alone: `{handle}` for `scanDirectoryHandle`), `loadSampleSession`,
-`VIDEO_EXT`. Imports: import-export/toml.
+`VIDEO_EXT`. A board.toml that is there but can't be read or parsed is `session.boardError`.
+Imports: import-export/toml.
 
 ### loading/opencv-ready.js
 `waitForOpenCV(cvGlobal)` — resolves the initialized module for either UMD flavour.

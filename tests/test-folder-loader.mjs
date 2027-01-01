@@ -1,5 +1,5 @@
 import { test, run, assert } from './harness.mjs';
-import { buildSession, scanDirectoryHandle, VIDEO_EXT, shortenNames } from '../loading/folder-loader.js';
+import { buildSession, scanDirectoryHandle, loadSampleSession, VIDEO_EXT, shortenNames } from '../loading/folder-loader.js';
 
 const fakeFile = (text = '', size = 1000) => ({ size, text: async () => text });
 const BOARD = 'board_x = 5\nboard_y = 7\nsquare_length = 30\nmarker_length = 22.5\nmarker_bits = 5\ndict_size = 100\n';
@@ -100,6 +100,34 @@ const fakeDir = (name, tree) => ({
             yield typeof v === 'string' ? { kind: 'file', name: k, getFile: async () => fakeFile(v) } : fakeDir(k, v);
         }
     },
+});
+
+test('a board.toml that is there but gives no board is told apart from none', async () => {
+    const video = { path: 'top.mp4', file: fakeFile() };
+    const none = await buildSession([video]);
+    assert.deepEqual([none.board, none.boardError], [null, null]);
+    const fine = await buildSession([video, { path: 'board.toml', file: fakeFile(BOARD) }]);
+    assert.deepEqual([fine.boardPath, fine.boardError], ['board.toml', null]);
+    const unreadable = await buildSession([video, { path: 'board.toml', file: { size: 90, text: async () => { throw new Error('no permission'); } } }]);
+    assert.deepEqual([unreadable.board, unreadable.boardPath, unreadable.boardError], [null, null, 'board.toml: no permission']);
+    const unknown = await buildSession([video, { path: 'calibration/board.toml', file: fakeFile('preset = "no-such-board"\n') }]);
+    assert.equal(unknown.board, null);
+    assert.ok(/^calibration\/board\.toml: .*no-such-board/.test(unknown.boardError), unknown.boardError);
+    assert.ok(unknown.notes.some(n => /^Failed to parse .*board\.toml/.test(n)), 'the note the command line looks for');
+});
+
+test('the sample session says why its board.toml gave no board', async () => {
+    const realFetch = globalThis.fetch;
+    const answer = async (reply) => {
+        globalThis.fetch = async () => reply();
+        try { return await loadSampleSession('sample_session'); } finally { globalThis.fetch = realFetch; }
+    };
+    const fine = await answer(() => ({ ok: true, status: 200, text: async () => BOARD }));
+    assert.deepEqual([fine.board.squareLength, fine.boardPath, fine.boardError], [30, 'sample_session/board.toml', null]);
+    const busy = await answer(() => ({ ok: false, status: 503, text: async () => 'busy' }));
+    assert.deepEqual([busy.board, busy.boardPath, busy.boardError], [null, null, 'sample_session/board.toml: HTTP 503']);
+    const gone = await answer(() => { throw new TypeError('Failed to fetch'); });
+    assert.deepEqual([gone.board, gone.boardError, gone.views.length], [null, 'sample_session/board.toml: Failed to fetch', 4]);
 });
 
 test('scanDirectoryHandle keeps the picked folder so exports can be saved into it', async () => {

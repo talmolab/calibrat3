@@ -10,7 +10,7 @@ import { state, controllers } from '../ui/app-state.js';
 import { initLogPanel, log } from '../ui/log-panel.js';
 import { $, setupStageHeaders, showError, setStageStatus, expandStage, setEnabled } from '../ui/stages.js';
 import { setupVideoPanel, loadSession, registerKeyHandler } from '../ui/video-panel.js';
-import { setupDetectStage, setBoardForm, setDetectionForm, boardSetByUrl, boardPresetChoice, renderResults as renderDetections } from '../ui/stage-detect.js';
+import { setupDetectStage, setBoardForm, setBoardSource, setDetectionForm, boardSetByUrl, boardPresetChoice, renderResults as renderDetections } from '../ui/stage-detect.js';
 import { setupIntrinsicsStage, toggleIntrinsicsExclusion, stepWorst as stepWorstIntr, renderResults as renderIntrinsics } from '../ui/stage-intrinsics.js';
 import { setupExtrinsicsStage, toggleExtrinsicsExclusion, stepWorst as stepWorstExtr } from '../ui/stage-extrinsics.js';
 import { setupExportStage } from '../ui/stage-export.js';
@@ -99,16 +99,39 @@ async function openSession(claim, find) {
         showError(`No calibration videos found (layout: ${session.layout}). Expected {root}/{view}.mp4 or {root}/{view}/calibration_images/*.mp4.`);
         return false;
     }
-    const ok = await loadSession(session, claim) && !claim.lost;
-    if (ok && session.board && boardSetByUrl()) {
-        log(`Board: ${session.boardPath} not used, the page URL's ?board=${boardSetByUrl()} sets it`, 'warn');
-    } else if (ok && session.board) {
-        setBoardForm(session.board, session.boardPath || 'board.toml');
-        const b = state.board, choice = boardPresetChoice();
-        log(`Board from ${session.boardPath}: ${choice === 'auto' ? 'Auto (calib.io), identified when you detect; ' : (choice !== 'custom' ? `preset ${choice}, ` : '')}` +
-            `${b.boardX}x${b.boardY}, square ${b.squareLength}, marker ${b.markerLength}, ${b.dictName}`, 'success');
+    if (!await loadSession(session, claim) || claim.lost) return false;
+    useSessionBoard(session);
+    return true;
+}
+
+/** Fill the board form from the opened session's board.toml, or say that the form's board is not from it. */
+function useSessionBoard(session) {
+    if (boardSetByUrl()) {
+        if (session.board) log(`Board: ${session.boardPath} not used, the page URL's ?board=${boardSetByUrl()} sets it`, 'warn');
+        return;
     }
-    return ok;
+    // An empty or cut-off board.toml parses, to no board at all: it is as good as unreadable.
+    const empty = session.board && !Object.keys(session.board).length;
+    const error = empty ? `${session.boardPath}: no board values in it` : session.boardError;
+    if (session.board && !empty) {
+        setBoardForm(session.board, session.boardPath || 'board.toml');
+        log(`Board from ${session.boardPath}: ${boardText()}`, 'success');
+    } else if (error) {
+        setBoardSource('(board.toml could not be read)');
+        const msg = `The session's board.toml could not be read (${error}). The board form holds ${boardText()}, which is not from this session: set its board before you detect.`;
+        showError(msg);
+        log(msg, 'warn');
+    } else {
+        setBoardSource('(no board.toml in this folder)');
+        log(`No board.toml in this folder. The board form holds ${boardText()}: check it before you detect`, 'warn');
+    }
+}
+
+/** The board in the form, in words. */
+function boardText() {
+    const b = state.board, choice = boardPresetChoice();
+    return `${choice === 'auto' ? 'Auto (calib.io), identified when you detect; ' : (choice !== 'custom' ? `preset ${choice}, ` : '')}` +
+        `${b.boardX}x${b.boardY}, square ${b.squareLength}, marker ${b.markerLength}, ${b.dictName}`;
 }
 
 /**

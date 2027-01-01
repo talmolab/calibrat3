@@ -44,7 +44,6 @@ try {
     const fresh = await openApp(browser, base);
     await failToOpen(fresh);
     const nothing = await screenOf(fresh);
-    delete nothing.board;   // the board form still keeps the closed session's
     await fresh.close();
     t.check(!nothing.enabled.length && /Failed/.test(nothing.stages[0]), 'setup: a page where no video could be opened offers nothing', nothing);
 
