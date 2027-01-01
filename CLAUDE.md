@@ -98,7 +98,8 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    or the screen, and ends the claim in a `finally`. Opens and saved sessions are requests: the
    last one asked for wins, whichever is ready first, and only `claim.take()` replaces the
    session, so a folder without videos or a refused file stops nothing. A new step that awaits
-   does the same. Batch detection does not yet (it has its own abort signal, for Cancel only).
+   does the same. Detection does not yet, neither the batch nor "Detect current frame" (the batch's
+   abort signal is for Cancel only).
 4. **Nothing per-frame in the DOM.** Frame strip (canvas), virtualized table
    (`ui/virtual-table.js`), swarm plots with one dot per frame per camera and a
    grid-bucketed hover index, galleries capped at 40 cards with lazy thumbnails.
