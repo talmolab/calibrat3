@@ -189,6 +189,11 @@ calibration. `state.sbaResult.rounds` records each round; the UI keeps the initi
 reprojection plots and adds a "Refined cross-view reprojection" section (strip, swarm,
 error histogram initial vs refined, per-camera table, Best/Worst galleries).
 
+The point cap (`Max points`, 20 000) thins the frames before the first round (`thinFrames`,
+`calib/sba.js`): every n-th one, unless that leaves a camera pair fewer than `MIN_PAIR_FRAMES`
+(50) of the frames it shares; then each pair first gets that many, or all it has, within the
+cap. Taking every n-th frame alone left whole cameras out of the fit.
+
 ### Cross-view triangulation is pure JS (`calib/triangulation.js` triangulateDLT)
 
 The WASM `triangulate_points` was measured to be inaccurate — ≈3 mm / 1.5 px median error

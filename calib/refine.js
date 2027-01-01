@@ -137,7 +137,7 @@ export async function refineCalibration(p) {
     const finite0 = input0.meta.pointErr.filter(Number.isFinite);
     const start = startThr > 0 ? startThr : (policy === 'aggressive' ? 15 : Math.max(finalThr * 3, percentile(finite0, 0.95)));
     const schedule = finalThr > 0 ? outlierSchedule(Math.max(start, finalThr), finalThr, Math.max(1, o.rounds)) : [Infinity];
-    log(`SBA: ${input0.meta.numCameras} cameras, ${input0.meta.numPoints} points (${input0.meta.numFrames} frames${input0.meta.frameStride > 1 ? `, every ${input0.meta.frameStride}th` : ''}), ${input0.meta.numObservations} observations; ` +
+    log(`SBA: ${input0.meta.numCameras} cameras, ${input0.meta.numPoints} points (${input0.meta.numFrames} frames${input0.meta.framesForPairs ? `, thinned to ${o.maxPoints} points; ${input0.meta.framesForPairs} of these kept so that every camera pair has enough` : input0.meta.frameStride > 1 ? `, every ${input0.meta.frameStride}th` : ''}), ${input0.meta.numObservations} observations; ` +
         `${schedule.length} round(s), rejection policy ${policy}, point-error thresholds ${schedule.map(t => Number.isFinite(t) ? t.toFixed(1) : 'none').join(' → ')} px, loss ${baseConfig.robust_loss}(${baseConfig.robust_loss_param}), ref=${names[refIdx]}, ` +
         `engine ${engine}${engine === 'js' ? ` (intrinsics ${optIntr ? intrModel : 'fixed'}, board rigidity ${boardWeight ? boardWeight.toFixed(3) + ' px/mm' : 'off'})` : ' (sba-solver-wasm, all 9 intrinsics)'}; ` +
         `optimize: ${['extrinsics', 'intrinsics', 'points'].filter((k, i) => [baseConfig.optimize_extrinsics, baseConfig.optimize_intrinsics, baseConfig.optimize_points][i]).join('+')}; ` +
