@@ -403,6 +403,9 @@ PRs show the jobs as skipped. Don't "fix" this with `pull_request_target` (fork 
   field they require that is renamed or removed refuses the sessions saved without it, and a new
   `perFrame` array not in `PER_FRAME` is dropped on load. Check such a change by loading real saved
   sessions with the branch's `validateSession` and `restoreSession`.
+- CLI: an empty flag value (`--min-markers "$N"`, N unset) is refused for every value flag in one place
+  (`refuseEmptyValues`, `cli/calibrate.mjs`), before any value is read. `normalizeDetectionOptions`
+  must keep reading `''` as "not given": that is an empty field of the app.
 - CLI: a `.js` file cannot be `require()`d (package.json `"type": "module"`), so classic scripts
   (opencv.js, mp4box.js) are evaluated with `vm.runInThisContext` / indirect eval. Emscripten
   in a worker_thread needs `self.location.href` and a global `require`; both are set in
