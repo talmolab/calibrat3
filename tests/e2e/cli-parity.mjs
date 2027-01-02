@@ -224,7 +224,7 @@ const asCalib = (t) => {
         extr: names.map(n => m.get(n) ? { R: rodriguesToMatrix(m.get(n).rvec), tvec: m.get(n).tvec } : null),
     };
 };
-const score = async (t, store) => { const k = asCalib(t); return (await computeCrossViewReprojection(null, store, k.intr, k.extr, { minCorners: 4, minViews: 2 })).summary.overall; };
+const score = async (t, store) => { const k = asCalib(t); return (await computeCrossViewReprojection(store, k.intr, k.extr, { minCorners: 4, minViews: 2 })).summary.overall; };
 const grid = {
     appOnApp: await score(tomlA, A.store), cliOnCli: await score(tomlC, C.store),
     appOnCli: await score(tomlA, C.store), cliOnApp: await score(tomlC, A.store),

@@ -103,7 +103,7 @@ rendered, detected on the main thread and appended DOM per frame. Here:
 2. **Calibration** (`calib-worker.js`, classic workers that `importScripts`
    opencv.js and `import()` the ESM calib modules + the sba wrapper; a small pool
    via `loading/calib-client.js` so per-camera intrinsics run in parallel) runs
-   `calibrateCameraExtended`, per-frame solvePnP, relative poses, WASM
+   `calibrateCameraExtended`, per-frame solvePnP, relative poses,
    triangulation and bundle adjustment. Progress messages are throttled to ~25 Hz.
    `calibrateCamera`'s LM solve is cubic in the number of frames (a dense
    (9+6n)-sized system per iteration), which is why frames are subsampled for the
@@ -115,6 +115,11 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    its progress (`loading/load-opencv.js`); what one says resets the clock of both pools, because the
    others may be waiting in line for a connection. A new step in a worker's start that can take long
    calls `startStep`. The command line has no limit (`startQuietMs: 0`).
+   sba-solver-wasm, which a calibration worker loads on the first "all 9 parameters" bundle
+   adjustment, has the same limit: the worker reports the load per request (`loading` / `loaded`),
+   the page gives up on it (`giveUp`) and the worker stays. The next try imports the modules under a
+   new address (`?load=2`), because `import()` of an address never answered waits for that same answer.
+   Nothing else loads anything once the workers are ready; keep it so, or give it the limit.
 3. **The main thread never loads OpenCV.** Overlays reproject with pure-JS
    `calib/geometry.js` (`projectPoints` from stored rvec/tvec).
 3a. **Work that waits holds a claim on the session it is for** (`ui/session-claims.js`). The

@@ -2,7 +2,7 @@
  * calib/triangulation.js — cross-view triangulation and reprojection.
  *
  * For every frame, each corner id seen by >= 2 cameras is triangulated
- * (batched DLT in sba-solver-wasm) and reprojected into every camera that
+ * (DLT, `triangulateDLT`) and reprojected into every camera that
  * observed it. Results are stored compactly per frame as typed arrays:
  *
  *   {
@@ -14,19 +14,18 @@
  * Nothing per point is a JS object, so 1000 frames x 70 points x 4 cameras
  * is a few MB rather than a few hundred.
  *
- * `sba` is the imported sba-solver-wasm wrapper module (already initialized).
+ * Pure JS: nothing is loaded for it.
  */
 
 import { projectPoint, toWasmCamera, percentile } from './geometry.js';
 
 /**
- * @param {object} sba wrapper module with triangulatePoints()
  * @param {import('./detection-store.js').DetectionStore} store
  * @param {Array<{K,dist}>} intrinsics per view
  * @param {Array<{R,tvec}>} extrinsics per view (null entries are skipped)
  * @param {{frames?:number[], minCorners?:number, minViews?:number, batchPoints?:number, onProgress?:Function}} [opts]
  */
-export async function computeCrossViewReprojection(sba, store, intrinsics, extrinsics, opts = {}) {
+export async function computeCrossViewReprojection(store, intrinsics, extrinsics, opts = {}) {
     const minCorners = opts.minCorners ?? 4;
     const minViews = opts.minViews ?? 2;
     const maxError = opts.maxError ?? 1000;   // px; a point reprojecting further than this is a failed triangulation, not a measurement
@@ -50,7 +49,6 @@ export async function computeCrossViewReprojection(sba, store, intrinsics, extri
     }
     if (activeViews.length < 2) throw new Error('Need at least two calibrated cameras');
     const wasmCamsJs = activeViews.map(v => cams[v]);   // indexed like wasmIdx
-    void sba;
 
     // Pass 1: gather observations per frame/point.
     const frameRecs = [];

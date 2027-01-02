@@ -2,7 +2,7 @@
  * loading/calib-worker.js — runs the heavy calibration math off the main
  * thread: intrinsics (calibrateCameraExtended + per-frame solvePnP),
  * extrinsics (covisibility -> relative poses -> chain), cross-view
- * triangulation/reprojection (sba-solver-wasm DLT), and bundle adjustment.
+ * triangulation/reprojection, and bundle adjustment.
  *
  * Classic worker so it can importScripts() opencv.js; the ESM calib modules
  * and the sba wrapper are pulled in with dynamic import().
@@ -11,13 +11,16 @@
  *   -> {type, requestId, ...payload}   type in: intrinsics | extrinsics | reprojection | sba | ping
  *   <- {type:'ready'}
  *   <- {type:'starting', step}   before that, at each step of the start (load-opencv.js)
+ *   <- {type:'loading', requestId, step}   this request first has to load sba-solver-wasm: at each step of it
+ *   <- {type:'loaded', requestId}          and once that is over
+ *   -> {type:'giveUp', requestId}          stop waiting for that load; the request gets no answer
  *   <- {type:'progress', requestId, fraction, msg}
  *   <- {type:'result', requestId, result}
  *   <- {type:'error', requestId, error, stack}
  *   <- {type:'log', level, msg}
  */
 
-/* global importScripts, loadOpenCV, startStep, cv */
+/* global importScripts, loadOpenCV, startStep, fetchInPieces, cv */
 
 importScripts('./load-opencv.js');
 
@@ -75,13 +78,44 @@ function whenOpenCVReady(cvObj) {
     }
 })();
 
-onmessage = (e) => { if (!ready) queue.push(e.data); else handle(e.data); };
+onmessage = ({ data }) => {
+    if (data.type === 'giveUp') loads.get(data.requestId)?.abort(GIVEN_UP);
+    else if (!ready) queue.push(data);
+    else handle(data);
+};
 
-async function ensureSba() {
+const GIVEN_UP = new Error('given up');
+const loads = new Map();   // requestId -> AbortController of the solver load it waits for
+let loadsStarted = 0;
+
+/** The solver, loaded for the first request that needs it. The page decides how long to wait (calib-client.js). */
+async function ensureSba(requestId) {
     if (SBA) return SBA;
-    const t0 = performance.now();
-    SBA = await import('../lib/sba-solver-wasm/wrapper.js');
-    await SBA.initSBA();
+    const t0 = performance.now(), control = new AbortController(), { signal } = control;
+    loads.set(requestId, control);
+    const tell = (step) => { if (!signal.aborted) post({ type: 'loading', requestId, step }); };
+    // import() of a module this worker already asked for waits for that same answer, also when it
+    // never comes. So each new load asks for the modules under a new address.
+    const again = loadsStarted++ ? `?load=${loadsStarted}` : '';
+    const at = (file) => new URL(`../lib/sba-solver-wasm/${file}`, location.href).href;
+    const load = async () => {
+        tell('waiting for wrapper.js');
+        const wrapper = await import(at('wrapper.js') + again);
+        tell('waiting for sba_solver_wasm.js');
+        const glue = at('sba_solver_wasm.js') + again;
+        const { default: init } = await import(glue);
+        const pieces = await fetchInPieces(at('sba_solver_wasm_bg.wasm'), 'sba_solver_wasm_bg.wasm', tell, signal);
+        tell('starting the solver');
+        await init({ module_or_path: await new Blob(pieces).arrayBuffer() });
+        await wrapper.initSBA(glue);   // the same module: finds it initialized
+        return wrapper;
+    };
+    try {
+        SBA = await Promise.race([load(), new Promise((_, reject) => { signal.onabort = () => reject(GIVEN_UP); })]);
+    } finally {
+        loads.delete(requestId);
+        post({ type: 'loaded', requestId });
+    }
     log(`sba-solver-wasm initialized in ${(performance.now() - t0).toFixed(0)} ms`);
     return SBA;
 }
@@ -111,6 +145,7 @@ async function handle(msg) {
         }
         post({ type: 'result', requestId, result });
     } catch (e) {
+        if (e === GIVEN_UP) return;
         post({ type: 'error', requestId, error: e.message || String(e), stack: e.stack });
     }
 }
@@ -166,16 +201,15 @@ function runExtrinsics({ requestId, store: plain, intrinsics, board, refIdx, min
 
 async function runReprojection({ requestId, store: plain, intrinsics, extrinsics, opts }) {
     const progress = progressFn(requestId);
-    const sba = await ensureSba();
     const store = M.store.DetectionStore.fromPlain(plain);
-    return M.tri.computeCrossViewReprojection(sba, store, intrinsics, extrinsics, { ...(opts || {}), onProgress: progress });
+    return M.tri.computeCrossViewReprojection(store, intrinsics, extrinsics, { ...(opts || {}), onProgress: progress });
 }
 
 // ---- bundle adjustment --------------------------------------------------------
 
 async function runSba({ requestId, input, config, chunkIters }) {
     if (config.engine !== 'wasm') return runSbaJs({ requestId, input, config, chunkIters });
-    const sba = await ensureSba();
+    const sba = await ensureSba(requestId);
     const maxIters = Math.max(1, config.max_iterations || 100);
     const chunk = Math.max(1, Math.min(chunkIters || 10, maxIters));
     const total = input.observations.length;
