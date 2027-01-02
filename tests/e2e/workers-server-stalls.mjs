@@ -9,6 +9,9 @@
  *   3. opencv.js stops after its first megabytes, Detect = 1: fails, and says where it stopped
  *   4. opencv.js comes in pieces, 50 s apart (over 8 minutes in all), Detect = 3: ready
  *   5. detect-worker.js and calib-worker.js held while the page opens: fails; then both start
+ *   6. nothing of sba-solver-wasm answers: Compute extrinsics, which does not use it, works
+ *   7. bundle adjustment with "all 9 parameters", which loads it on first use: fails at each of its
+ *      three files in turn when that one is never answered; slow, it is not cut off; then it runs
  *
  * The page's clock is Playwright's: minutes pass in the page at once, and nothing here waits them
  * out. The files come from `python3 server.py` (or BASE) through a proxy in this file that holds
@@ -19,14 +22,14 @@
  */
 import { chromium } from 'playwright';
 import http from 'node:http';
-import { serve, reporter, banner } from './session-helpers.mjs';
+import { serve, reporter, banner, press, openSample, detect, intrinsics } from './session-helpers.mjs';
 
 const LIMIT_S = 300;   // simulated seconds after which a start that heard nothing must have given up
 const PIECE = 1 << 20;
 
 /** Passes every request on to `target`; an answer whose path a rule matches is held or comes in pieces. */
 async function stallingProxy(target) {
-    const rules = new Map();   // file name -> {pieces: how many 1 MB pieces to let through so far}
+    const rules = new Map();   // file name -> {pieces: how many pieces to let through so far, size: of one}
     const waiting = new Set();
     const server = http.createServer((req, res) => {
         http.get(target + req.url, { headers: { ...req.headers, host: new URL(target).host } }, (up) => {
@@ -39,10 +42,11 @@ async function stallingProxy(target) {
                     const rule = rules.get(name);
                     if (rule && rule.pieces === 0) return;   // accepted, and not a byte
                     if (!res.headersSent) { res.writeHead(up.statusCode, up.headers); res.flushHeaders(); }
-                    const upTo = rule ? Math.min(body.length, rule.pieces * PIECE) : body.length;
+                    const upTo = rule ? Math.min(body.length, rule.pieces * rule.size) : body.length;
                     if (upTo > sent) { res.write(body.subarray(sent, upTo)); sent = upTo; }
                     if (sent === body.length) { waiting.delete(go); res.end(); }
                 };
+                go.file = name;
                 waiting.add(go);
                 res.on('close', () => waiting.delete(go));
                 go();
@@ -53,7 +57,9 @@ async function stallingProxy(target) {
     const move = () => { for (const go of [...waiting]) go(); };
     return {
         base: `http://127.0.0.1:${server.address().port}`,
-        hold(name, pieces = 0) { rules.set(name, { pieces }); },
+        hold(name, pieces = 0, size = PIECE) { rules.set(name, { pieces, size }); },
+        /** Answer the next request for it; the ones held so far stay unanswered, as on a dead connection. */
+        forget(name) { rules.delete(name); for (const go of waiting) if (go.file === name) waiting.delete(go); },
         another(name) { rules.get(name).pieces++; move(); },
         free(name) { rules.delete(name); move(); },
         stop() { server.closeAllConnections(); server.close(); },
@@ -172,6 +178,48 @@ try {
         await ready(page);
         s = await now(page);
         r.check(s.detect === 1 && s.calib === 1, '5. once they answer, a count starts each', s);
+        await page.close();
+    });
+
+    const SOLVER = ['wrapper.js', 'sba_solver_wasm.js', 'sba_solver_wasm_bg.wasm'];
+    await r.scenario('6-7. the bundle adjustment solver', async () => {
+        const page = await open();
+        await ready(page);
+        await openSample(page);
+        await detect(page);
+        await intrinsics(page);
+        for (const f of SOLVER) proxy.hold(f);
+        await press(page, '#computeExtrinsicsBtn');
+        const extrinsics = await page.waitForFunction(() => window.__calibrat3.state.reproj !== null, null, { timeout: 60000 }).then(() => true, () => false);
+        r.check(extrinsics, '6. sba-solver-wasm held: Compute extrinsics works all the same');
+        for (const f of SOLVER) proxy.free(f);
+        await page.waitForSelector('#runSbaBtn:not([disabled])', { state: 'attached', timeout: 60000 });
+
+        await setWorkers(page, 'calibrationWorkers', 1);   // a worker that has loaded no solver
+        await page.waitForFunction(() => window.__calibrat3.controllers.calib.workers.length === 1 && !document.getElementById('calibrationWorkers').disabled, null, { timeout: 60000 });
+        await page.evaluate(() => { document.getElementById('sbaIntrModel').value = 'wasm'; });
+        const sba = () => page.evaluate(() => ({ running: document.getElementById('runSbaBtn').disabled, pending: window.__calibrat3.controllers.calib.pending.size, result: !!window.__calibrat3.state.sbaResult, summary: document.getElementById('sbaSummary').textContent, workers: window.__calibrat3.controllers.calib.workers.length, banner: document.getElementById('errorMsg').textContent }));
+        for (const f of SOLVER) {
+            proxy.hold(f);
+            await press(page, '#runSbaBtn');
+            await pass(page, 20);
+            let s = await sba();
+            r.check(s.running, `7. ${f} held: after 20 s it is still awaited`, s);
+            await pass(page, 60);
+            s = await sba();
+            r.check(!s.running && s.pending === 0 && s.workers === 1 && s.banner.includes(`no answer for 60 s (waiting for ${f})`), `7. ${f} never answered: after 80 s bundle adjustment has failed, says so, and can be run again`, s);
+            if (s.running) return page.close();
+            proxy.forget(f);
+        }
+        proxy.hold('sba_solver_wasm_bg.wasm', 1, 100000);
+        await press(page, '#runSbaBtn');
+        for (let i = 0; i < 6; i++) { await pass(page, 50); proxy.another('sba_solver_wasm_bg.wasm'); }
+        let s = await sba();
+        r.check(s.running && s.pending === 1, '7. the solver in pieces 50 s apart: after 300 s it has not been given up', s);
+        proxy.free('sba_solver_wasm_bg.wasm');
+        await page.waitForFunction(() => !document.getElementById('runSbaBtn').disabled, null, { timeout: 120000 });
+        s = await sba();
+        r.check(s.result || /^No improvement/.test(s.summary), '7. and then bundle adjustment runs to its end', s);
         await page.close();
     });
 } finally {

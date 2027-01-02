@@ -66,6 +66,8 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   worker script that never answers (after a count change, and while the page opens) or an opencv.js
   that stops on the way fails after a minute of silence, unlocks the count, says so in the top bar,
   and the next action starts the workers again; an opencv.js that comes in slowly is never cut off.
+  The same for the solver of the "all 9 parameters" bundle adjustment, at each of its three files;
+  Compute extrinsics works without it.
   The files pass through a proxy in the test that holds or slows them, and the minutes pass on
   Playwright's clock. `BASE` (default: starts `python3 server.py` on a free port).
 - **`damaged-session-changes-nothing.mjs`** — "Load session" with a session file of the same

@@ -1,7 +1,8 @@
 /**
  * tests/test-worker-start.mjs — a start of the workers that nobody answers fails after a while, a
  * slow one that still moves does not, and the next action starts the workers again
- * (loading/worker-start.js, in DetectorPool and CalibWorker).
+ * (loading/worker-start.js, in DetectorPool and CalibWorker). The same for the bundle adjustment
+ * solver that a calibration worker loads on first use.
  *
  * `Worker` and setInterval/setTimeout are replaced: the tests say what each worker sends and when,
  * and no time passes. What the real workers send is covered by tests/e2e/workers-server-stalls.mjs
@@ -19,8 +20,11 @@ class FakeWorker extends EventTarget {
     constructor() { super(); this.terminated = false; FakeWorker.all.push(this); }
     says(data) { this.dispatchEvent(new MessageEvent('message', { data })); }
     breaks(message) { this.dispatchEvent(Object.assign(new Event('error'), { message })); }
-    /** Answers what the tests below ask of a worker that is ready. */
-    postMessage(m) { this.says(m.type === 'configure' ? { type: 'configured' } : { type: 'result', requestId: m.requestId, result: 'pong' }); }
+    /** Answers what the tests below ask of a worker that is ready; 'sba' waits for the test to answer. */
+    postMessage(m) {
+        this.asked = m;
+        if (m.type !== 'sba' && m.type !== 'giveUp') this.says(m.type === 'configure' ? { type: 'configured' } : { type: 'result', requestId: m.requestId, result: 'pong' });
+    }
     terminate() { this.terminated = true; }
 }
 
@@ -155,6 +159,66 @@ for (const [name, create, use] of POOLS) {
         assert.equal(start.state, 'done', 'once it answers:');
     }));
 }
+
+/** A calibration pool of one ready worker, and a bundle adjustment asked of it. */
+async function adjusting(clock) {
+    const pool = new CalibWorker({ size: 1 }), start = pool.init(), [worker] = FakeWorker.all;
+    worker.says({ type: 'ready' });
+    await start;
+    const ask = async () => {
+        const outcome = watch(pool.request('sba', {}));
+        await clock.settle();
+        const { requestId } = worker.asked;
+        return { outcome, requestId, says: (type, more) => worker.says({ type, requestId, ...more }) };
+    };
+    return { pool, worker, ask };
+}
+
+test('bundle adjustment: a solver that never comes fails it, and the next one loads it again', () => simulated(async (clock) => {
+    const { pool, worker, ask } = await adjusting(clock);
+    const first = await ask();
+    first.says('loading', { step: 'waiting for sba_solver_wasm_bg.wasm' });
+    await clock.pass(MIN / 2);
+    assert.equal(first.outcome.state, 'waiting', 'after half a minute:');
+    await clock.pass(MIN);
+    assert.equal(first.outcome.state, 'failed', 'after a minute and a half:');
+    assert.equal(first.outcome.error.message, 'the solver did not load: no answer for 60 s (waiting for sba_solver_wasm_bg.wasm)', 'why');
+    assert.deepEqual(worker.asked, { type: 'giveUp', requestId: first.requestId }, 'the worker was told');
+    assert.ok(!worker.terminated && pool.pending.size === 0 && pool.inFlight[0] === 0, 'the worker stays, and is free');
+
+    const second = await ask();
+    second.says('loading', { step: 'waiting for wrapper.js' });
+    second.says('loaded');
+    second.says('result', { result: {} });
+    await clock.settle();
+    assert.equal(second.outcome.state, 'done', 'the next one, answered:');
+    assert.equal(clock.timers.size, 0, 'timers left running');
+}));
+
+test('bundle adjustment: a solver that comes slowly is not cut off, nor is a long fit after it', () => simulated(async (clock) => {
+    const { ask } = await adjusting(clock);
+    const { outcome, says } = await ask();
+    for (let i = 1; i <= 10; i++) { says('loading', { step: `loading sba_solver_wasm_bg.wasm, 0.${i} MB so far` }); await clock.pass(50000); }
+    assert.equal(outcome.state, 'waiting', 'a word every 50 s:');
+    says('loaded');
+    await clock.pass(60 * MIN);
+    assert.equal(outcome.state, 'waiting', 'an hour of fitting, silent:');
+    says('result', { result: {} });
+    await clock.settle();
+    assert.equal(outcome.state, 'done', 'its result:');
+}));
+
+test('bundle adjustment: stopping or breaking the worker while the solver loads leaves no timer', () => simulated(async (clock) => {
+    for (const end of [({ pool }) => pool.terminate(), ({ worker }) => worker.breaks('gone')]) {
+        FakeWorker.all = [];
+        const it = await adjusting(clock), { outcome, says } = await it.ask();
+        says('loading', { step: 'waiting for wrapper.js' });
+        end(it);
+        await clock.settle();
+        assert.equal(outcome.state, 'failed', 'the request:');
+        assert.equal(clock.timers.size, 0, 'timers left running');
+    }
+}));
 
 test('a pool waiting in line behind the other one\'s downloads is not cut off', () => simulated(async (clock) => {
     const detection = watch(new DetectorPool({ size: 1 }).init());
