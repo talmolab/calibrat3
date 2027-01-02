@@ -18,6 +18,7 @@
  */
 
 import { parseBoardToml } from '../import-export/toml.js';
+import { readFromServer } from './server-read.js';
 
 export const VIDEO_EXT = /\.(mp4|mov|m4v|webm)$/i;
 const CALIB_DIRS = ['calibration_images', 'calibration', 'calib', 'calibration_videos'];
@@ -148,18 +149,21 @@ export async function pickSessionFolder() {
     }
 }
 
-/** The bundled sample session (sleap-anipose minimal_session). */
+/** The bundled sample session (sleap-anipose minimal_session). Rejects when the server stopped answering: its videos would not come either. */
 export async function loadSampleSession(base = 'sample_session') {
     const names = ['back', 'mid', 'side', 'top'];
     const views = names.map(n => ({ name: n, source: `${base}/${n}.mp4`, path: `${base}/${n}.mp4` }));
     const path = `${base}/board.toml`;
     let board = null, boardPath = null, boardError = null;
     try {
-        const resp = await fetch(path);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        board = parseBoardToml(await resp.text()).board;
+        const { response, body } = await readFromServer(path);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        board = parseBoardToml(await body.text()).board;
         boardPath = path;
-    } catch (e) { boardError = `${path}: ${e.message}`; }
+    } catch (e) {
+        boardError = `${path}: ${e.message}`;
+        if (e.quiet) throw new Error(boardError);
+    }
     return { layout: 'flat', views, board, boardPath, boardError, notes: [], rootName: base };
 }
 

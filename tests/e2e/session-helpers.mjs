@@ -8,6 +8,7 @@
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,6 +25,46 @@ export async function serve() {
     const base = `http://localhost:${port}`;
     for (let i = 0; i < 50; i++) { try { await fetch(`${base}/index.html`); break; } catch (_) { await new Promise(r => setTimeout(r, 200)); } }
     return { base, stop: () => server.kill() };
+}
+
+/** Passes every request on to `target`; an answer whose path a rule matches is held or comes in pieces. */
+export async function stallingProxy(target) {
+    const rules = new Map();   // file name -> {pieces: how many pieces to let through so far, size: of one, after: requests that pass first}
+    const waiting = new Set();
+    const server = http.createServer((req, res) => {
+        http.get(target + req.url, { headers: { ...req.headers, host: new URL(target).host } }, (up) => {
+            const chunks = [];
+            up.on('data', (c) => chunks.push(c));
+            up.on('end', () => {
+                const body = req.method === 'HEAD' ? Buffer.alloc(0) : Buffer.concat(chunks), name = req.url.split('?')[0].split('/').pop();
+                const held = rules.get(name), passes = held && held.after-- > 0;
+                let sent = 0;
+                const go = () => {
+                    const rule = passes ? null : rules.get(name);
+                    if (rule && rule.pieces === 0) return;   // accepted, and not a byte
+                    if (!res.headersSent) { res.writeHead(up.statusCode, up.headers); res.flushHeaders(); }
+                    const upTo = rule ? Math.min(body.length, rule.pieces * rule.size) : body.length;
+                    if (upTo > sent) { res.write(body.subarray(sent, upTo)); sent = upTo; }
+                    if (sent === body.length) { waiting.delete(go); res.end(); }
+                };
+                go.file = name;
+                waiting.add(go);
+                res.on('close', () => waiting.delete(go));
+                go();
+            });
+        }).on('error', () => res.destroy());
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const move = () => { for (const go of [...waiting]) go(); };
+    return {
+        base: `http://127.0.0.1:${server.address().port}`,
+        hold(name, pieces = 0, size = 1 << 20, after = 0) { rules.set(name, { pieces, size, after }); },
+        /** Answer the next request for it; the ones held so far stay unanswered, as on a dead connection. */
+        forget(name) { rules.delete(name); for (const go of waiting) if (go.file === name) waiting.delete(go); },
+        another(name) { rules.get(name).pieces++; move(); },
+        free(name) { rules.delete(name); move(); },
+        stop() { server.closeAllConnections(); server.close(); },
+    };
 }
 
 /** Counts the checks; finish() prints the failures and sets the exit code. */

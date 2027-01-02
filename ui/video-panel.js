@@ -27,6 +27,11 @@ export function setupVideoPanel() {
             if (ms > 250) log(`Frame ${frame}: ${fmtMs(ms)}${state.views.some(v => v.decoder.stats.restarts !== v.decoder._lastRestarts) ? ' (restarted from keyframe)' : ''}`, 'debug');
             for (const v of state.views) v.decoder._lastRestarts = v.decoder.stats.restarts;
         },
+        onFrameUnread: (frame, views) => {
+            const why = `Frame ${frame} could not be read: ${unopened(views.map(v => ({ name: v.name, openError: v.error.message })))}.`;
+            log(why, 'error');
+            showError(`${why} Go to it again to try once more.`);
+        },
         onPlaybackStateChange: (playing) => { $('playBtn').textContent = playing ? '❚❚ Pause' : '▶ Play'; },
         onKey: (e) => {
             for (const h of keyHandlers) if (h(e)) return true;

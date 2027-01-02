@@ -521,6 +521,7 @@ export async function runBatchDetection() {
 
     const t0 = performance.now();
     let done = 0, errors = 0, lastUi = 0;
+    const stopped = [];   // the views whose video could not be read to the end, and why
     const perViewDone = new Array(nViews).fill(0);
     const decodedAtStart = state.views.reduce((a, v) => a + v.decoder.stats.decoded, 0);
     const update = (force) => {
@@ -565,7 +566,7 @@ export async function runBatchDetection() {
                     inflight.add(job);
                 }
             } catch (e) {
-                if (!abort.signal.aborted) log(`${view.name}: decode error during batch: ${e.message}`, 'error');
+                if (!abort.signal.aborted) { stopped.push(`${view.name}: ${e.message}`); log(`${view.name}: batch detection stopped reading this video: ${e.message}`, 'error'); }
             }
             await Promise.all(inflight);
             log(`${view.name}: decoded ${decoder.stats.decoded - decodedBefore} frames for ${frames.length} samples`, 'debug');
@@ -582,7 +583,7 @@ export async function runBatchDetection() {
             `${summary.framesWithAnyDetection}/${frames.length} frames with a board, ${summary.framesAllViewsGood} good in all views; ` +
             `per view: ${state.views.map((v, i) => `${v.name}=${summary.perView[i]}`).join(' ')}`, abort.signal.aborted ? 'warn' : 'success');
         const unread = abort.signal.aborted ? null : unreadImages(store);
-        if (unread) log(`Batch detection: ${unread.text} of ${totalJobs}: the video could not be decoded there. Frames: ${unread.frames}`, 'warn');
+        if (unread) log(`Batch detection: ${unread.text} of ${totalJobs}: the video could not be ${stopped.length ? `read there (${stopped.join('; ')})` : 'decoded there'}. Frames: ${unread.frames}`, 'warn');
         setStageStatus('stage2', `${summary.framesAllViewsGood} frames good in all views (${frames.length} sampled)${unread ? ` · ${unread.text}` : ''}`, abort.signal.aborted || unread ? 'warn' : 'complete');
         if (abort.signal.aborted) progress.fail('Cancelled'); else progress.hide();
         renderResults();

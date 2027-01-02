@@ -122,9 +122,9 @@ test('the sample session says why its board.toml gave no board', async () => {
         globalThis.fetch = async () => reply();
         try { return await loadSampleSession('sample_session'); } finally { globalThis.fetch = realFetch; }
     };
-    const fine = await answer(() => ({ ok: true, status: 200, text: async () => BOARD }));
+    const fine = await answer(() => new Response(BOARD));
     assert.deepEqual([fine.board.squareLength, fine.boardPath, fine.boardError], [30, 'sample_session/board.toml', null]);
-    const busy = await answer(() => ({ ok: false, status: 503, text: async () => 'busy' }));
+    const busy = await answer(() => new Response('busy', { status: 503 }));
     assert.deepEqual([busy.board, busy.boardPath, busy.boardError], [null, null, 'sample_session/board.toml: HTTP 503']);
     const gone = await answer(() => { throw new TypeError('Failed to fetch'); });
     assert.deepEqual([gone.board, gone.boardError, gone.views.length], [null, 'sample_session/board.toml: Failed to fetch', 4]);
