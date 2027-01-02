@@ -66,6 +66,7 @@ export function setupVideoPanel() {
  * loading/folder-loader.js), for the request that holds `claim` (ui/session-claims.js). Resolves
  * to true once they are open; to false when none could be opened, or when a request made later
  * took over meanwhile (that one owns `state` and the screen then, so nothing here touches them).
+ * A view whose video can't be opened is left out, and gets the reason as its `openError`.
  * @param {{views:Array<{name,source,path}>, board?:object, layout:string, rootName?:string, notes?:string[]}} session
  */
 export async function loadSession(session, claim) {
@@ -119,6 +120,7 @@ export async function loadSession(session, claim) {
             if (claim.lost) return null;
             item.querySelector('.view-status').className = 'view-status error';
             item.querySelector('.view-meta').textContent = err.message;
+            v.openError = err.message;
             log(`Failed to open ${v.name}: ${err.message}`, 'error');
             return null;
         }
@@ -167,7 +169,7 @@ export async function loadSession(session, claim) {
 
     await vc.seekToFrame(0);
     if (claim.lost) return false;
-    setStageStatus('stage1', `${state.views.length} views · ${state.totalFrames} frames`, 'complete');
+    setStageStatus('stage1', `${state.views.length}${state.views.length < n ? ` of ${n}` : ''} views · ${state.totalFrames} frames`, 'complete');
     setStageStatus('stage2', 'Ready');
     expandStage('stage2');
     setEnabled('detectCurrentBtn', true);

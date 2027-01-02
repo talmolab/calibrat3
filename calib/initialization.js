@@ -101,7 +101,17 @@ async function openSession(claim, find) {
     }
     if (!await loadSession(session, claim) || claim.lost) return false;
     useSessionBoard(session);
+    reportUnopened(session.views);
     return true;
+}
+
+/** The session is open, but not with every camera: say which are missing and why, after what the banner says of the board. */
+function reportUnopened(views) {
+    const failed = views.filter(v => v.openError);
+    if (!failed.length) return;
+    const one = failed.length === 1;
+    showError(`${failed.length} of ${views.length} videos could not be opened: ${failed.map(v => `${v.name} (${v.openError})`).join(', ')}. ` +
+        `The session is open without ${one ? 'that camera' : 'those cameras'}, and a calibration will leave ${one ? 'it' : 'them'} out.`, { add: true });
 }
 
 /** Fill the board form from the opened session's board.toml, or say that the form's board is not from it. */

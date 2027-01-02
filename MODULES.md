@@ -147,6 +147,7 @@ that could not be read (error banner) or is not there (log). A restored session
 redraws every stage, the TOML preview and the export buttons from the restored state, the parts
 the file leaves out too (a file without detections clears the open session's results from the
 screen); a file without a board leaves the board form as it is.
+`reportUnopened` adds to the error banner the cameras whose video could not be opened, and why.
 Imports: ui/app-state, ui/log-panel, ui/stages, ui/video-panel, ui/stage-*, ui/events,
 ui/session-claims, ui/worker-controls, loading/folder-loader, import-export/session-save.
 
@@ -184,14 +185,16 @@ Ring-buffer log with rAF-batched DOM flush. `initLogPanel`, `log(msg, level)`,
 `toggleStage/expandStage/collapseStage`, `setStageStatus`, `setupStageHeaders`,
 `Progress` (rAF-coalesced bar: show/set/hide/fail/cancel), `claimStep(name, progress, onLost)` (a
 detection's or calibration step's claim on the open session: when that is replaced, the bar goes and
-the log says the result is dropped), `showError/hideError`, `$`, `el`, `numInput/intInput`, `setEnabled`, `errorColor`, `nextTick`.
+the log says the result is dropped), `showError(msg, {add})` (with
+`add`, after what the banner already says), `hideError`, `$`, `el`, `numInput/intInput`, `setEnabled`, `errorColor`, `nextTick`.
 Imports: log-panel, session-claims.
 
 ### ui/video-panel.js
 `setupVideoPanel()` (VideoController, transport, seekbar, overlay toggles, resize
 handle), `loadSession(sessionDesc, claim)` (closes the open session and emits `session-closed`, opens
 decoders in parallel, builds canvases, emits `session-loaded`; stops, writing nothing more, when a
-later request takes over), `updateFrameInfo`, `registerKeyHandler`.
+later request takes over; a view whose video can't be opened or has no frames is left out, the
+reason in its `openError`), `updateFrameInfo`, `registerKeyHandler`.
 Imports: app-state, loading/video, log-panel, stages, overlays, events.
 
 ### ui/worker-controls.js

@@ -115,10 +115,11 @@ export function claimStep(name, progress = null, onLost = null) {
 
 // ---- error banner ----------------------------------------------------------
 
-export function showError(msg) {
+/** Show `msg` in the error banner for 12 s; with `add`, after what the banner already says. */
+export function showError(msg, { add = false } = {}) {
     const el = document.getElementById('errorMsg');
     if (!el) return;
-    el.textContent = msg;
+    el.textContent = add && el.style.display === 'block' ? `${el.textContent} ${msg}` : msg;
     el.style.display = 'block';
     clearTimeout(showError._t);
     showError._t = setTimeout(hideError, 12000);
