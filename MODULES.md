@@ -56,7 +56,8 @@ Imports: none.
 
 ### calib/detection-store.js
 `DetectionStore` — Map<frame, per-view {ids:Int32Array, corners:Float32Array}>.
-`set/get/count/has/touch`, `frames()`, `framesForView`, `viewsWithMin`, `commonIds`
+`set/get/count/has/touch`, `frames()`, `unread()` (per view, the frames whose image was never
+read: no record at all), `framesForView`, `viewsWithMin`, `commonIds`
 (true intersection), `commonCount`, `cornerForId`, `summary`, `toJSON/fromJSON`
 (base64; `fromJSON` throws on anything `toJSON` does not write: one entry per camera per frame,
 corners for every id, each frame once), `toPlain/fromPlain` (structured clone for workers). Also
@@ -277,7 +278,8 @@ import-export/*, log-panel, stages, events.
 `OnDemandVideoDecoder` — `init(url|File)`, `getFrame(i)` (LRU ImageBitmap; streaming
 display decode that keeps the decoder open between seeks, GOP byte cache, optional
 reduced-resolution `bitmapScale`), `iterateFrames(frames, {maxPending, signal})`
-(single sequential pass, GOP-grouped, back-pressured, yields `{frame, videoFrame}`),
+(single sequential pass, GOP-grouped, back-pressured, yields `{frame, videoFrame}`; a frame that
+can't be decoded is not yielded), both with open GOPs (`hasOpenGops`, `leading`: CLAUDE.md 1c),
 `readSampleRange`, `close`, `stats`. `VideoController` — coalesced `seekToFrame`,
 `redraw`, playback, seekbar, keyboard, zoom/pan. `info.fragmented` says whether the
 file is a fragmented MP4. Imports: sample-table.

@@ -79,6 +79,15 @@ export class DetectionStore {
         return this._sortedFrames;
     }
 
+    /**
+     * Per view, the frames whose image was never read: touch()ed, but with no record, not even the
+     * empty one set() stores when nothing was found.
+     * @returns {number[][]}
+     */
+    unread() {
+        return this.viewNames.map((_, v) => this.frames().filter(f => this._frames.get(f)[v] === null));
+    }
+
     /** Frames where view `viewIdx` has at least `minCorners` corners. */
     framesForView(viewIdx, minCorners = 1) {
         return this.frames().filter(f => this.count(f, viewIdx) >= minCorners);

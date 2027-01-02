@@ -111,6 +111,14 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   `preset = "auto"` its size, unless `?square=` gives it); a board typed by hand stays.
   These five share `session-helpers.mjs` and start `python3 server.py` on a free port unless `BASE`
   is set.
+- **`open-gop-frames.mjs`** — videos with open GOPs, whose frames show their own number (H.264 and
+  HEVC, and one of each cut at an open keyframe, so that nothing can decode its first frames):
+  batch decoding gets every frame, in order, each decoded once, and so do seeks straight to the
+  frames around a keyframe, steps, jumps, and a seek during a batch. In the app, batch detection
+  says how many images were not read and in which camera (log, stage status, above the table), and
+  such a frame is blank on screen. Playwright's Chromium decodes H.264 only: it skips the HEVC
+  videos and says so. `CHANNEL=chrome` runs them in Google Chrome, which decodes HEVC on a Mac.
+  `BASE` (default: starts `python3 server.py` on a free port). Needs ffmpeg with libx264 and libx265.
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app
   on the same session. (1) Frame numbering: H.264 B-frame videos whose frames show their own
   number (regular and fragmented MP4) decoded by the app's `OnDemandVideoDecoder` and by
