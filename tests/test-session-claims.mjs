@@ -73,6 +73,21 @@ test('work that has ended is not told, and work on the new session keeps its cla
     assert.equal(claims.live.size, 1, 'claims still held:');
 });
 
+test('work that replaces the results ends the other work, and no request', async () => {
+    const claims = new SessionClaims();
+    const why = [];
+    const step = claims.work((w) => why.push(w));
+    const waiting = claims.request((w) => why.push(w));
+    const detection = claims.work((w) => why.push(w));
+    assert.equal(detection.take('detection was run again'), true);
+    assert.deepEqual([step.lost, waiting.lost, detection.lost], [true, false, false]);
+    assert.deepEqual(why, ['detection was run again']);
+    assert.equal(waiting.take(), true, 'the request still replaces the session:');
+    assert.equal(detection.lost, true);
+    assert.equal(why[1], 'another session was opened or loaded');
+    assert.equal(detection.take(), false, 'lost work replaces nothing:');
+});
+
 test('the session asked for last is the one open, whichever is ready first', async () => {
     for (const order of ['first is ready first', 'second is ready first', 'second overtakes the first while its videos open']) {
         const claims = new SessionClaims(), held = { session: 'old' };

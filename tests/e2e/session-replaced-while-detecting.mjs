@@ -1,6 +1,7 @@
 /**
  * tests/e2e/session-replaced-while-detecting.mjs — a detection that is still running when another
- * session is opened or loaded writes nothing into it.
+ * session is opened or loaded writes nothing into it, and one that is run again ends the
+ * calibration steps that were started from the detections it replaces.
  *
  * Detection waits for the detect workers, and for the videos, several times: to identify the board
  * (Auto), to probe the board pattern, to configure, and for each frame. It used to go on with
@@ -14,10 +15,14 @@
  * screen must be those of a page that only opened or loaded it, the thumbnails and the current
  * frame's corners none, and the new session must detect.
  *
+ * Last, in one session: batch detection run again while a calibration step waits for a worker. The
+ * step's result came after the new detections and stayed beside them. And Revert, which brought
+ * the old calibration back while the detection ran, is gone with the calibration it was for.
+ *
  * Run: node tests/e2e/session-replaced-while-detecting.mjs   (env: BASE, HEADFUL=1, VERBOSE=1)
  */
 import { chromium } from 'playwright';
-import { serve, reporter, openApp, openSample, opened, quiet, press, hold, asked, release, otherCalibration, detect, intrinsics, extrinsics, sessionJson, screenOf, differences, pickSessionFile, pickFolder, folders, waitLog, banner, logText, SAMPLE_VIEWS } from './session-helpers.mjs';
+import { serve, reporter, openApp, openSample, opened, quiet, press, hold, asked, release, otherCalibration, detect, intrinsics, extrinsics, bundleAdjustment, sessionJson, screenOf, differences, pickSessionFile, pickFolder, folders, waitLog, banner, logText, SAMPLE_VIEWS } from './session-helpers.mjs';
 
 const { base, stop } = await serve();
 const browser = await chromium.launch({ headless: !process.env.HEADFUL });
@@ -94,6 +99,52 @@ try {
             });
         }
     }
+
+    // ---- detection run again in the same session
+    for (const [name, button, request, steps] of [['Compute intrinsics', '#computeIntrinsicsBtn', 'intrinsics', []], ['Compute extrinsics', '#computeExtrinsicsBtn', 'extrinsics', [intrinsics]], ['Bundle adjustment', '#runSbaBtn', 'sba', [intrinsics, extrinsics]]]) {
+        const what = `detection run again while ${name} runs`;
+        await t.scenario(what, async () => {
+            const page = await openApp(browser, base);
+            await openSample(page);
+            await detect(page);
+            for (const s of steps) await s(page);
+            await hold(page, 'calib', 'request', request);
+            await press(page, button);
+            await asked(page);
+            await page.evaluate(() => { const e = document.getElementById('targetSamples'); e.value = '5'; e.dispatchEvent(new Event('input')); });
+            await press(page, '#runDetectionBtn');
+            await page.waitForFunction(() => !window.__calibrat3.state.detectionRunning && window.__calibrat3.state.detections.size < 10, null, { timeout: 60000 });
+            await release(page);
+            const s = await sessionJson(page), v = await screenOf(page);
+            t.check(s.detections.frames.length < 10 && !s.intrinsics.some(Boolean) && !s.extrinsics.some(Boolean) && !s.sba, `${what}: no calibration of the old detections is left beside the new ones`,
+                `${s.detections.frames.length} frames, ${s.intrinsics.filter(Boolean).length} intrinsics fitted on ${s.intrinsics.map(r => r && r.framesValid)} frames, ${s.extrinsics.filter(Boolean).length} extrinsics`);
+            t.check(/^Ready/.test(v.stages[2]) && /^Waiting for intrinsics/.test(v.stages[3]) && !v.running.length && !v.shown.includes('intrinsicsResults') && v.enabled.includes('computeIntrinsicsBtn') && !v.enabled.includes('computeExtrinsicsBtn'), `${what}: the screen waits for a new calibration`, { stages: v.stages, running: v.running, shown: v.shown, enabled: v.enabled });
+            t.check((await logText(page)).includes(`${name} was still running when detection was run again: its result is dropped`), `${what}: the log says the result was dropped`);
+            t.check(!page.errors.length && !await banner(page), `${what}: no error`, [...page.errors, await banner(page)]);
+            await intrinsics(page);
+            t.check((await sessionJson(page)).intrinsics.every(r => r.framesValid < 10), `${what}: the next calibration is of the new detections`);
+            await page.close();
+        });
+    }
+    await t.scenario('while detection runs again after a calibration', async () => {
+        const what = 'while detection runs again after a calibration';
+        const page = await openApp(browser, base);
+        await openSample(page);
+        await detect(page); await intrinsics(page); await extrinsics(page); await bundleAdjustment(page);
+        await hold(page, 'pool', 'detect');
+        await press(page, '#runDetectionBtn');
+        await asked(page);
+        const v = await screenOf(page);
+        t.check(!v.shown.length && !v.enabled.some(id => ['computeIntrinsicsBtn', 'computeExtrinsicsBtn', 'runSbaBtn', 'exportTomlBtn', 'exportSbaJsonBtn', 'saveSessionBtn'].includes(id)) && v.toml.startsWith('# Complete'), `${what}: the old calibration is off the screen, Revert, Save and Export too`, { shown: v.shown, enabled: v.enabled, toml: v.toml.slice(0, 60) });
+        await page.evaluate(() => document.getElementById('revertSbaBtn').click());
+        await release(page);
+        await page.waitForFunction(() => !window.__calibrat3.state.detectionRunning, null, { timeout: 60000 });
+        await quiet(page);
+        const s = await sessionJson(page), after = await screenOf(page);
+        t.check(s.detections.frames.length === 21 && !s.intrinsics.some(Boolean) && !s.extrinsics.some(Boolean), `${what}: a click on Revert then brings no old calibration back`, `${s.intrinsics.filter(Boolean).length} intrinsics, ${s.extrinsics.filter(Boolean).length} extrinsics`);
+        t.check(after.enabled.includes('saveSessionBtn') && after.shown.includes('detectionResults'), `${what}: once it has ended, its results are shown and can be saved`, after);
+        await page.close();
+    });
 } catch (e) {
     t.check(false, `test: ${e.stack}`);
 } finally {

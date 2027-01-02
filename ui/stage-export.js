@@ -37,6 +37,7 @@ export function setupExportStage() {
     on('intrinsics-changed', updateTomlPreview);
     on('detections-changed', updateTomlPreview);
     on('session-closed', updateTomlPreview);
+    on('detections-cleared', () => { updateTomlPreview(); setEnabled('saveSessionBtn', false); });   // until the detection ends: half of one is nothing to save
 }
 
 let warnedNoFolderSave = false;

@@ -98,7 +98,9 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    or the screen, and ends the claim in a `finally`. Opens and saved sessions are requests: the
    last one asked for wins, whichever is ready first, and only `claim.take()` replaces the
    session, so a folder without videos or a refused file stops nothing. A new step that awaits
-   does the same. Detection does too, in every helper that waits (Auto, the pattern probe).
+   does the same. Detection does too, in every helper that waits (Auto, the pattern probe), and a
+   batch that starts afresh calls `claim.take()`: it empties the results a running calibration
+   step was started from, so that step is dropped, and `detections-cleared` takes them off the screen.
 4. **Nothing per-frame in the DOM.** Frame strip (canvas), virtualized table
    (`ui/virtual-table.js`), swarm plots with one dot per frame per camera and a
    grid-bucketed hover index, galleries capped at 40 cards with lazy thumbnails.

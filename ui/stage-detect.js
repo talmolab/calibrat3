@@ -510,6 +510,9 @@ export async function runBatchDetection() {
     const thumbnails = state.thumbnails = new Map();
     state.liveDetection = null;
     resetDownstreamOfDetection();
+    // The results a calibration step was started from are gone, and so are those on screen.
+    claim.take('detection was run again');
+    emit('detections-cleared', {});
     for (const f of frames) store.touch(f);
 
     const t0 = performance.now();

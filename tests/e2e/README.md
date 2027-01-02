@@ -86,7 +86,8 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
 - **`session-replaced-while-detecting.mjs`** — the same for "Detect current frame" and batch
   detection, at each wait for the detect workers (Auto, the pattern probe, configure, the frames):
   no corners, frame counts, thumbnails or board form of the old session in the new one, which then
-  detects.
+  detects. And batch detection run again while a calibration step runs: nothing calibrated on the
+  old detections is left beside the new ones, on screen or in the state.
 - **`overlapping-session-opens.mjs`** — a session asked for while another is still finding its
   files or opening its videos (the server's answer is held): a double click on Load sample session
   opens four views, the last one asked for is the one open, a folder without videos stops nothing,

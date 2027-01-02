@@ -165,12 +165,14 @@ exclusions{intrinsics,extrinsics}, overlays, activeExclusion), `controllers`
 ### ui/events.js
 `on(type, fn)`, `emit(type, payload)`. Event names documented in the file header. `session-closed`
 comes as soon as another session starts to open: every stage clears what it shows of the old one
-there, not at `session-loaded`, which never comes when no video opens.
+there, not at `session-loaded`, which never comes when no video opens. `detections-cleared` does the
+same for the calibration stages when a batch detection starts.
 
 ### ui/session-claims.js
 Which session `state` holds, and which running work belongs to it; no DOM. `sessionClaims.request(onLost)`
 for an open or a saved session's load, `sessionClaims.work(onLost)` for a detection or a calibration
-step. A claim has `take()` (replace the session: running work and earlier requests lose their claims), `lost`, `check()`
+step. A claim has `take(why)` (a request replaces the session: running work and earlier requests lose
+their claims; work replaces the results: other running work does), `lost`, `check()`
 (throws `SessionReplaced`; call it right after each `await`, before writing), `earlier()`,
 `afterEarlier()` and `end()`. Imports: none.
 
@@ -235,7 +237,8 @@ URL parameters (`boardSetByUrl`: a URL board wins over board.toml), Auto (`resol
 before the pattern probe: `pool.markers` on the current frame then up to 11 more, through
 calib/board-identify's `AUTO_SEARCH` and `sizeAmbiguityText`, cached per session), sampling info, the Detection settings panel (`getDetectionOptions`, `setDetectionForm`), `detectCurrentFrame`,
 `runBatchDetection` (sequential decode → pool, in-flight cap, cancel, throttled
-progress, summary log; both stop, writing nothing more, when another session is opened or loaded), `renderResults` (strip + virtual table + filters; hides them when there
+progress, summary log; both stop, writing nothing more, when another session is opened or loaded,
+and a batch ends the calibration steps still running on the detections it replaces), `renderResults` (strip + virtual table + filters; hides them when there
 are no detections), `stepSampled`.
 Imports: app-state, calib/detection-store, calib/board, calib/board-presets,
 calib/board-identify, calib/frame-selection, calib/detection-options, log-panel, stages, frame-strip, virtual-table,
