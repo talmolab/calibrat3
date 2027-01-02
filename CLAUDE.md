@@ -122,7 +122,8 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    The sample session's files have it too (`loading/server-read.js`): the app's only other reads from
    the server. Nothing else loads anything once the page is open; keep it so, or give it the limit.
    Cancel in batch detection does not wait for it: the batch's `signal` ends a read, from the server
-   or a folder, and the wait for a seek before it, at once.
+   or a folder, and the wait for a seek before it, at once. Before its first frame (Auto, the pattern
+   probe) Cancel drops the run's claim instead (3a).
 3. **The main thread never loads OpenCV.** Overlays reproject with pure-JS
    `calib/geometry.js` (`projectPoints` from stored rvec/tvec).
 3a. **Work that waits holds a claim on the session it is for** (`ui/session-claims.js`). The
