@@ -577,7 +577,9 @@ export async function runBatchDetection() {
             `${(done / (total / 1000)).toFixed(1)} det/s wall, ${avgMs.toFixed(0)} ms/detection in-worker; ` +
             `${summary.framesWithAnyDetection}/${frames.length} frames with a board, ${summary.framesAllViewsGood} good in all views; ` +
             `per view: ${state.views.map((v, i) => `${v.name}=${summary.perView[i]}`).join(' ')}`, abort.signal.aborted ? 'warn' : 'success');
-        setStageStatus('stage2', `${summary.framesAllViewsGood} frames good in all views (${frames.length} sampled)`, abort.signal.aborted ? 'warn' : 'complete');
+        const unread = abort.signal.aborted ? null : unreadImages(store);
+        if (unread) log(`Batch detection: ${unread.text} of ${totalJobs}: the video could not be decoded there. Frames: ${unread.frames}`, 'warn');
+        setStageStatus('stage2', `${summary.framesAllViewsGood} frames good in all views (${frames.length} sampled)${unread ? ` · ${unread.text}` : ''}`, abort.signal.aborted || unread ? 'warn' : 'complete');
         if (abort.signal.aborted) progress.fail('Cancelled'); else progress.hide();
         renderResults();
         setStageStatus('stage3', 'Ready');
@@ -613,6 +615,26 @@ function buildTableColumns() {
     table._build();
 }
 
+/**
+ * The sampled images that were not read, in words (a video that could not be decoded there, or a
+ * cancelled run), or null if every one was: they look like images without a board otherwise.
+ * @returns {{text:string, frames:string}|null} how many, by camera; and which frames
+ */
+function unreadImages(store) {
+    const views = store.unread().map((frames, v) => ({ name: store.viewNames[v], frames })).filter(v => v.frames.length);
+    if (!views.length) return null;
+    const ranges = (frames) => {
+        const runs = [];
+        for (const f of frames) { const r = runs[runs.length - 1]; if (r && f === r[1] + 1) r[1] = f; else runs.push([f, f]); }
+        return runs.slice(0, 12).map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ') + (runs.length > 12 ? ', …' : '');
+    };
+    const n = views.reduce((a, v) => a + v.frames.length, 0);
+    return {
+        text: `${n} image${n === 1 ? '' : 's'} not read (${views.map(v => `${v.name} ${v.frames.length}`).join(', ')})`,
+        frames: views.map(v => `${v.name} ${ranges(v.frames)}`).join('; '),
+    };
+}
+
 export function renderResults() {
     const store = state.detections;
     $('detectionResults').style.display = store ? '' : 'none';
@@ -631,7 +653,9 @@ export function renderResults() {
         el('span', {}, [el('span', { class: 'sw', style: { background: viridisLike(1) } }), `${maxCorners} common`]),
     );
     const s = store.summary(intInput('minCorners', 6));
-    $('detectionSummary').textContent = `${frames.length} sampled · ${s.framesWithAnyDetection} with a board · ${s.framesAllViewsGood} good in all views`;
+    const unread = unreadImages(store);
+    $('detectionSummary').textContent = `${frames.length} sampled · ${s.framesWithAnyDetection} with a board · ${s.framesAllViewsGood} good in all views${unread ? ` · ${unread.text}` : ''}`;
+    $('detectionSummary').title = unread ? `Not read: ${unread.frames}` : '';
     if (table.columns.length === 0) buildTableColumns();
     renderTable();
 }
