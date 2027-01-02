@@ -152,6 +152,11 @@ board, and names the values it misses (exit status 2).
   calib.io one (another dictionary, or markers that don't line up as any calib.io grid) also
   stops with status 3: describe it in `board.toml` or with the five board flags instead.
 
+**Empty values.** A flag given an empty or blank value, as `--min-markers "$MIN_MARKERS"` is in a
+script where the variable is not set, stops the run (exit status 2) and is named in the message; it
+never means the default. Leave the flag out for the default, and write `0` where `--help` says
+`0 = all` or `0 = off`.
+
 Exit status: 0 calibrated, 1 failed, 2 bad arguments, 3 board not settled (Auto).
 
 **report.json** (`--report`), written also when the run fails once the arguments are

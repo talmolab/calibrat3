@@ -133,6 +133,8 @@ Resources:
   -q, --quiet                 warnings and errors only
   -h, --help
 
+An option given an empty value (--min-markers "$N" with N unset) is a bad argument, never its default.
+
 Exit status: 0 calibrated; 1 failed; 2 bad arguments; 3 the board could not be settled
 (Auto found no calib.io board, or a grid sold in several sizes without --square naming one).
 `;
@@ -170,6 +172,17 @@ function log(msg, level = 'info') {
 }
 
 // ---- arguments ------------------------------------------------------------------
+
+/**
+ * A value flag given an empty or blank value (--min-markers "$MIN_MARKERS", MIN_MARKERS unset) is
+ * neither the user's value nor a request for the default: stop, naming every such flag. One check
+ * for all of OPTIONS, before any value is read: '' means "not given" to normalizeDetectionOptions
+ * (an empty field of the app) and is 0 to Number(), which for several flags means "all" or "off".
+ */
+function refuseEmptyValues(a) {
+    const empty = Object.keys(OPTIONS).filter(k => OPTIONS[k].type === 'string' && a[k] !== undefined && !a[k].trim());
+    if (empty.length) throw new UsageError(`${empty.map(k => `--${k}`).join(', ')}: no value given. Give one, or leave the flag out`);
+}
 
 /** The detector settings (calib/detection-options.js) from --fast-markers, --min-markers, ... */
 function detectionArgs(a) {
@@ -263,6 +276,7 @@ async function main(argv) {
     const a = parsed.values;
     if (a.help) { process.stdout.write(HELP); return 0; }
     if (a['list-boards']) { process.stdout.write(listBoards()); return 0; }
+    refuseEmptyValues(a);
     VERBOSE = !!a.verbose; QUIET = !!a.quiet && !a.verbose;
     if (parsed.positionals.length !== 1) throw new UsageError('give exactly one session folder');
     if (!a.out) throw new UsageError('--out calibration.toml is required');
@@ -570,9 +584,6 @@ function listBoards() {
 
 /** --board and --square as given: {flag, preset, auto, square}. */
 function boardRequest(a) {
-    // --dict "$DICT" with DICT unset: an empty value is neither the file's nor one of the user's.
-    const empty = BOARD_VALUES.map(([, flag]) => flag).filter(flag => a[flag] !== undefined && !a[flag].trim());
-    if (empty.length) throw new UsageError(`${empty.map(k => `--${k}`).join(', ')}: no value given. Give one, or leave the flag out to use board.toml's`);
     let square = null;
     if (a.square !== undefined) {
         square = Number(a.square);
