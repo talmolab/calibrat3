@@ -15,7 +15,7 @@ import { setupIntrinsicsStage, toggleIntrinsicsExclusion, stepWorst as stepWorst
 import { setupExtrinsicsStage, toggleExtrinsicsExclusion, stepWorst as stepWorstExtr } from '../ui/stage-extrinsics.js';
 import { setupExportStage } from '../ui/stage-export.js';
 import { startWorkers } from '../ui/worker-controls.js';
-import { loadSampleSession, pickSessionFolder, scanDirectoryHandle, scanFileList } from '../loading/folder-loader.js';
+import { loadSampleSession, pickSessionFolder, scanDirectoryHandle, scanFileList, unopened } from '../loading/folder-loader.js';
 import { validateSession, restoreSession } from '../import-export/session-save.js';
 import { missingBoardValues } from '../import-export/toml.js';
 import { emit } from '../ui/events.js';
@@ -102,7 +102,16 @@ async function openSession(claim, find) {
     }
     if (!await loadSession(session, claim) || claim.lost) return false;
     useSessionBoard(session);
+    reportUnopened(session.views);
     return true;
+}
+
+/** The session is open, but not with every camera: say which are missing and why, after what the banner says of the board. */
+function reportUnopened(views) {
+    const failed = views.filter(v => v.openError).length, one = failed === 1;
+    if (!failed) return;
+    showError(`${failed} of ${views.length} videos could not be opened: ${unopened(views)}. ` +
+        `The session is open without ${one ? 'that camera' : 'those cameras'}, and a calibration will leave ${one ? 'it' : 'them'} out.`, { add: true });
 }
 
 /** Fill the board form from the opened session's board.toml, or say that the form's board is not from it. */
@@ -156,7 +165,8 @@ async function loadSavedSession(claim, saved) {
     if (claim.earlier().length) log(`Session "${saved.session?.name}" is loaded once the session that is still opening is open`);
     await claim.afterEarlier();
     if (claim.lost) return;
-    if (state.views.length === 0) {
+    const needsVideos = state.views.length === 0;
+    if (needsVideos) {
         log(`Session "${saved.session?.name}" needs its videos: pick the session folder`, 'warn');
         const folder = await pickSessionFolder();
         if (!folder || folder.unsupported) { if (folder?.unsupported) showError('Open the folder first (button above), then load the saved session.'); return; }
@@ -164,7 +174,8 @@ async function loadSavedSession(claim, saved) {
         if (!ok || claim.lost) return;
     }
     const { ok, problems } = validateSession(saved, state);
-    if (!ok) { showError(`Session does not match the open videos: ${problems.join('; ')}`); return; }
+    // After the cameras that did not open, if the folder was opened for this file: they are why it does not match
+    if (!ok) { showError(`Session does not match the open videos: ${problems.join('; ')}`, { add: needsVideos }); return; }
     restoreSession(saved, state);
     claim.take();   // only now: a file that is refused leaves a running calibration step alone
     if (saved.board != null) setBoardForm(state.board, 'saved session');   // a file without a board leaves the form as it is
