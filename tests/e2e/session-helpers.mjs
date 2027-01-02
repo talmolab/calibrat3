@@ -56,12 +56,12 @@ export async function slow(page, url) {
     return g;
 }
 
-/** The app in a fresh page, its workers ready. page.errors: page errors and console errors. */
+/** The app in a fresh page, its workers ready. page.errors: page errors and console errors (not the missing icon Google Chrome asks every site for). */
 export async function openApp(browser, base, { query = '', init = null } = {}) {
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true });
     page.errors = [];
     page.on('pageerror', (e) => page.errors.push(`page error: ${e.message}`));
-    page.on('console', (m) => { if (m.type() === 'error') page.errors.push(`console.error: ${m.text()}`); if (process.env.VERBOSE) console.log(`   [${m.type()}] ${m.text()}`); });
+    page.on('console', (m) => { if (m.type() === 'error' && !m.location().url.endsWith('/favicon.ico')) page.errors.push(`console.error: ${m.text()}`); if (process.env.VERBOSE) console.log(`   [${m.type()}] ${m.text()}`); });
     if (init) await page.addInitScript(init);
     const lost = [];
     page.on('requestfailed', (r) => lost.push(`${r.url().replace(base, '')} (${r.failure()?.errorText})`));

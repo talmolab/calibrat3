@@ -30,7 +30,7 @@ import { readSampleTable, completeSamples, trackDurationSec, CHUNK_SIZE } from '
 const MAX_STREAM_GAP = 64;      // continue an open stream if the target is at most this many chunks ahead
 const STREAM_WAIT_MS = 250;     // how long to wait for a target frame before feeding more / flushing
 const REORDER_FEED = 6;         // chunks fed past the target so B-frame decoders emit it without a flush
-const MAX_EXTRA_FEED = 32;      // chunks fed beyond that while the target stays away (the deepest reordering is 16), before a flush settles it
+const MAX_EXTRA_FEED = 16;      // chunks fed beyond that while the target stays away (no codec reorders deeper), before a flush settles it
 const GOP_CACHE_MAX_BYTES = 96 * 1024 * 1024;   // per decoder: bytes of the current GOP kept in memory
 
 export class OnDemandVideoDecoder {
