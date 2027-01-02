@@ -1,0 +1,156 @@
+/**
+ * tests/e2e/sample-session-stalls.mjs — "Load sample session" from a server that accepts the
+ * connection and then sends nothing (a stalled VPN, a sleeping laptop that serves the app): after a
+ * minute of silence the app says what it could not read, and the next try works, with no reload. A
+ * slow server that still sends is never given up.
+ *
+ *   1. board.toml held: the open fails; then it opens
+ *   2. the four videos held: the same
+ *   3. one video stops on the way: the session opens without that camera, and says so
+ *   4. the videos come in pieces, 50 s apart: the session opens
+ *   5. one video's first frame held: the session opens with that view blank, and says so; the next
+ *      step shows it, and detection works
+ *   6. a video held during playback: playback stops and says why; then it plays again
+ *
+ * The page's clock is Playwright's (the minutes are not waited out), the connections are real ones
+ * that stall, through the proxy of session-helpers.mjs.
+ *
+ * Run from the repo root: node tests/e2e/sample-session-stalls.mjs   (exit 0 = pass)
+ * Env: BASE, HEADFUL=1, VERBOSE=1 (echo page console).
+ */
+import { chromium } from 'playwright';
+import { serve, stallingProxy, reporter, banner, SAMPLE_VIEWS } from './session-helpers.mjs';
+
+const VIDEOS = SAMPLE_VIEWS.map(v => `${v}.mp4`), SILENT = 'the server sent nothing for 60 s';
+const { base, stop } = await serve();
+const proxy = await stallingProxy(base);
+const browser = await chromium.launch({ headless: !process.env.HEADFUL });
+const r = reporter();
+try {
+    const open = async () => {
+        const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+        if (process.env.VERBOSE) page.on('console', (m) => console.log(`   [${m.type()}] ${m.text()}`));
+        page.broken = [];
+        page.on('pageerror', (e) => page.broken.push(e.message));
+        await page.clock.install();
+        await page.goto(`${proxy.base}/index.html`, { waitUntil: 'load' });
+        await page.waitForFunction(() => document.getElementById('workerStatus').classList.contains('ok'), null, { timeout: 120000 });
+        return page;
+    };
+    const real = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    /** Seconds pass in the page; real time around them, for what the server and the decoders do. */
+    const pass = async (page, seconds) => { await real(1000); await page.clock.runFor(seconds * 1000); await real(300); };
+    const now = async (page) => ({
+        banner: await banner(page),
+        ...await page.evaluate(() => {
+            const s = window.__calibrat3.state;
+            return { stage1: document.getElementById('stage1Status').textContent, views: s.views.map(v => v.name), blank: s.views.filter(v => !v.lastBitmap).map(v => v.name), frame: s.currentFrame, playing: s.isPlaying, usable: !document.getElementById('detectCurrentBtn').disabled };
+        }),
+    });
+    const load = (page) => page.click('#loadSampleBtn');
+    const whole = (s) => s.views.length === 4 && s.blank.length === 0 && s.usable;
+    /** Ask for the session again, the server answering: it opens, all of it. */
+    const opens = async (page) => {
+        await load(page);
+        await page.waitForFunction(() => window.__calibrat3.state.views.length === 4 && !document.getElementById('detectCurrentBtn').disabled, null, { timeout: 30000 }).catch(() => {});
+        return now(page);
+    };
+    /** Load with `files` held; after 20 s it is still waiting, after 66 s not. */
+    const stalled = async (page, n, what) => {
+        await load(page);
+        await pass(page, 20);
+        let s = await now(page);
+        r.check(s.banner === null && !s.usable, `${n}. ${what}: after 20 s it is still awaited`, s);
+        await pass(page, 45);
+        return now(page);
+    };
+    const end = async (page, n) => { r.check(page.broken.length === 0, `${n}. no error went unhandled`, page.broken); for (const f of ['board.toml', ...VIDEOS]) proxy.free(f); await page.close(); };
+
+    await r.scenario('1. board.toml held', async () => {
+        const page = await open();
+        proxy.hold('board.toml');
+        let s = await stalled(page, 1, 'board.toml never answered');
+        r.check(s.banner === `Sample session failed: sample_session/board.toml: ${SILENT}`, '1. then the open fails and says why', s);
+        proxy.forget('board.toml');
+        if (s.banner) { s = await opens(page); r.check(whole(s), '1. the next try opens the session', s); }
+        await end(page, 1);
+    });
+
+    await r.scenario('2. the videos held', async () => {
+        const page = await open();
+        for (const f of VIDEOS) proxy.hold(f);
+        let s = await stalled(page, 2, 'no video ever answered');
+        r.check(s.banner === `No video could be opened: back, mid, side, top (${SILENT}).` && s.stage1 === 'Failed', '2. then the open fails and says why', s);
+        for (const f of VIDEOS) proxy.forget(f);
+        if (s.banner) { s = await opens(page); r.check(whole(s), '2. the next try opens the session', s); }
+        await end(page, 2);
+    });
+
+    await r.scenario('3. one video stops on the way', async () => {
+        const page = await open();
+        proxy.hold('top.mp4', 1, 100000);
+        let s = await stalled(page, 3, 'top.mp4 stopped after 100 kB');
+        r.check(s.views.join() === 'back,mid,side' && s.usable && s.banner?.includes(`top (${SILENT})`), '3. then the session opens without that camera, and says so', s);
+        proxy.forget('top.mp4');
+        if (s.usable) { s = await opens(page); r.check(whole(s), '3. the next try opens all four', s); }
+        await end(page, 3);
+    });
+
+    await r.scenario('4. the videos come slowly', async () => {
+        const page = await open();
+        for (const f of VIDEOS) proxy.hold(f, 1, 60000);
+        await load(page);
+        for (let i = 0; i < 6; i++) { await pass(page, 50); for (const f of VIDEOS) proxy.another(f); }
+        let s = await now(page);
+        r.check(s.banner === null && s.stage1 === 'Loading…', '4. pieces 50 s apart: after 300 s nothing has been given up', s);
+        for (const f of VIDEOS) proxy.free(f);
+        await page.waitForSelector('#detectCurrentBtn:not([disabled])', { timeout: 30000 }).catch(() => {});
+        s = await now(page);
+        r.check(whole(s), '4. and the session opens', s);
+        await end(page, 4);
+    });
+
+    await r.scenario('5. the first frame of one video held', async () => {
+        const page = await open();
+        proxy.hold('top.mp4', 0, 1, 2);   // its HEAD and its index come, the frames do not
+        let s = await stalled(page, 5, 'the frames of top.mp4 never came');
+        r.check(s.views.length === 4 && s.usable && s.blank.join() === 'top' && s.banner?.startsWith(`Frame 0 could not be read: top (${SILENT})`), '5. then the session is open, that view blank, and says so', s);
+        proxy.forget('top.mp4');
+        if (s.usable) {
+            await page.click('#nextFrameBtn');
+            await page.waitForFunction(() => window.__calibrat3.state.views.every(v => v.lastBitmap), null, { timeout: 30000 }).catch(() => {});
+            s = await now(page);
+            r.check(whole(s) && s.frame === 1, '5. the next frame shows all four', s);
+            await page.click('#detectCurrentBtn');
+            await page.waitForFunction(() => /top: \d+ markers/.test(document.getElementById('detectCurrentResult').textContent), null, { timeout: 30000 }).catch(() => {});
+            const text = await page.textContent('#detectCurrentResult');
+            r.check(/top: \d+ markers/.test(text), '5. and "Detect current frame" detects in all four', text);
+        }
+        await end(page, 5);
+    });
+
+    await r.scenario('6. a video held during playback', async () => {
+        const page = await open();
+        await opens(page);
+        // A video longer than the sample's is read on as it plays; here the app forgets what it has of this one.
+        await page.evaluate(() => { const d = window.__calibrat3.state.views[3].decoder; d._gopBuf = null; d._stream = null; for (const b of d.cache.values()) b.close(); d.cache.clear(); });
+        proxy.hold('top.mp4');
+        await page.click('#playBtn');
+        await pass(page, 65);
+        let s = await now(page);
+        r.check(!s.playing && /^Frame \d+ could not be read: top \(/.test(s.banner || ''), '6. playback stops, and says why', s);
+        proxy.forget('top.mp4');
+        if (!s.playing) {
+            await page.click('#playBtn');
+            await page.waitForFunction((f) => window.__calibrat3.state.currentFrame > f + 3 && window.__calibrat3.state.views.every(v => v.lastBitmap), s.frame, { timeout: 30000 }).catch(() => {});
+            const t = await now(page);
+            r.check(t.playing && t.frame > s.frame + 3 && t.blank.length === 0, '6. then it plays on', t);
+        }
+        await end(page, 6);
+    });
+} finally {
+    await browser.close();
+    proxy.stop();
+    stop();
+}
+r.finish();

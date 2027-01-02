@@ -1,6 +1,7 @@
 /**
  * loading/worker-start.js — how long a start of the workers may hear nothing before it counts as
- * failed. Used by both pools (detect-pool.js, calib-client.js).
+ * failed. Used by both pools (detect-pool.js, calib-client.js), and for the sample session's files
+ * (server-read.js).
  *
  * A server that accepts the connection and then sends nothing (a stalled VPN, a sleeping laptop)
  * gives a worker neither `ready` nor an `error` event. So a start fails once no starting worker
@@ -19,7 +20,7 @@ const STEPS = 12;
 
 const waiting = new Set();   // the starts under way: {quiet: steps since a worker last said something}
 
-/** A starting worker said something: every start under way has its whole time again. */
+/** A starting worker said something, or the server did: every start and read under way has its whole time again. */
 export function workerSpoke() {
     for (const start of waiting) start.quiet = 0;
 }

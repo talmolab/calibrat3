@@ -26,6 +26,7 @@
  */
 
 import { readSampleTable, completeSamples, trackDurationSec, CHUNK_SIZE } from './sample-table.js';
+import { readFromServer } from './server-read.js';
 
 const MAX_STREAM_GAP = 64;      // continue an open stream if the target is at most this many chunks ahead
 const STREAM_WAIT_MS = 250;     // how long to wait for a target frame before feeding more / flushing
@@ -68,13 +69,12 @@ export class OnDemandVideoDecoder {
     async init(source) {
         if (typeof source === 'string') {
             this.url = source;
-            const head = await fetch(source, { method: 'HEAD' });
+            const { response: head } = await readFromServer(source, { method: 'HEAD' });
             if (!head.ok) throw new Error(`HTTP ${head.status} for ${source}`);
             this.fileSize = parseInt(head.headers.get('Content-Length')) || 0;
             this.supportsRange = head.headers.get('Accept-Ranges') === 'bytes' && this.fileSize > 0;
             if (!this.supportsRange) {
-                const resp = await fetch(source);
-                this.file = await resp.blob();
+                this.file = (await readFromServer(source)).body;
                 this.fileSize = this.file.size;
                 this.url = null;
             }
@@ -158,9 +158,9 @@ export class OnDemandVideoDecoder {
         const end = Math.min(offset + size, this.fileSize);
         this.stats.bytesRead += end - offset;
         if (this.url) {
-            const resp = await fetch(this.url, { headers: { Range: `bytes=${offset}-${end - 1}` } });
-            if (!resp.ok && resp.status !== 206) throw new Error(`Range request failed: HTTP ${resp.status}`);
-            return await resp.arrayBuffer();
+            const { response, body } = await readFromServer(this.url, { headers: { Range: `bytes=${offset}-${end - 1}` } });
+            if (!response.ok) throw new Error(`Range request failed: HTTP ${response.status}`);
+            return await body.arrayBuffer();
         }
         return await this.file.slice(offset, end).arrayBuffer();
     }
@@ -617,7 +617,7 @@ function getCodecDescription(trak) {
 export class VideoController {
     /**
      * @param {object} state app state: views[], currentFrame, totalFrames, fps, isPlaying
-     * @param {object} callbacks {onFrameRendered(frame, seekMs), drawOverlays(frame), onPlaybackStateChange(bool), onKey(e)->bool, log}
+     * @param {object} callbacks {onFrameRendered(frame, seekMs), onFrameUnread(frame, [{name, error}]), drawOverlays(frame), onPlaybackStateChange(bool), onKey(e)->bool, log}
      */
     constructor(state, callbacks = {}) {
         this.state = state;
@@ -656,8 +656,13 @@ export class VideoController {
                 const target = this._pendingSeek;
                 this._pendingSeek = null;
                 const t0 = performance.now();
-                const results = await Promise.all(this.state.views.map(v => v.decoder.getFrame(target)));
+                const unread = [];   // views whose video could not be read there: left blank, and the next seek tries again
+                const results = await Promise.all(this.state.views.map(v => v.decoder.getFrame(target).catch((error) => { unread.push({ name: v.name, error }); return null; })));
                 if (this._seekSeq !== seq) return;   // abandoned: another session was opened
+                if (unread.length) {
+                    if (this.state.isPlaying) this.stopPlayback();
+                    this.callbacks.onFrameUnread && this.callbacks.onFrameUnread(target, unread);
+                }
                 // If a newer seek arrived, skip rendering this one.
                 if (this._pendingSeek !== null && this._pendingSeek !== target) continue;
                 for (let i = 0; i < this.state.views.length; i++) {
