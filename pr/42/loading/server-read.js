@@ -18,9 +18,11 @@ import { START_QUIET_MS, workerSpoke, unlessQuiet } from './worker-start.js';
  */
 export async function readFromServer(url, options = {}) {
     const stop = new AbortController();
-    const signal = options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
+    const cancel = () => stop.abort(options.signal.reason);
+    if (options.signal?.aborted) cancel();
+    options.signal?.addEventListener('abort', cancel);
     const read = async () => {
-        const response = await fetch(url, { ...options, signal });
+        const response = await fetch(url, { ...options, signal: stop.signal });
         workerSpoke();
         const pieces = [], reader = response.body?.getReader();   // none: the answer to a HEAD
         for (let r; reader && !(r = await reader.read()).done;) { pieces.push(r.value); workerSpoke(); }
@@ -31,5 +33,5 @@ export async function readFromServer(url, options = {}) {
         if (!e.quiet) throw e;
         stop.abort();   // the connection is free for the next try
         throw Object.assign(new Error(`the server sent nothing for ${START_QUIET_MS / 1000} s`), { quiet: true });
-    }
+    } finally { options.signal?.removeEventListener('abort', cancel); }
 }

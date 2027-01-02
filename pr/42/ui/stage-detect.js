@@ -472,6 +472,9 @@ export async function runBatchDetection() {
     let ticker = 0;
     const claim = claimStep('Batch detection', progress, () => { abort.abort(); clearInterval(ticker); detectionOver(); });
     let board, options, failed = '';
+    // Auto and the pattern probe read frames too, which can take long. Nothing is kept of a run cancelled then.
+    state.detectionAbort = { abort: () => claim.drop('it was cancelled') };
+    $('cancelDetectionBtn').style.display = '';
     try {
         options = getDetectionOptions();
         await waitForDetectionWorkers();
@@ -501,7 +504,6 @@ export async function runBatchDetection() {
     setEnabled('detectCurrentBtn', false);
     setEnabled('computeIntrinsicsBtn', false);
     setEnabled('computeExtrinsicsBtn', false);
-    $('cancelDetectionBtn').style.display = '';
     setStageStatus('stage2', 'Detecting…', 'active');
     progress.show(`0 / ${totalJobs}`);
     $('detectionResults').style.display = 'none';

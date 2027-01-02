@@ -74,6 +74,9 @@ class Claim {
 
     end() { this.claims.live.delete(this); this._resolve(); }
 
+    /** The user cancelled this work: whatever it still waits for goes nowhere, as if the session had been replaced. */
+    drop(why) { if (!this.lost) this._lose(why); }
+
     _lose(why) {
         this.lost = true;
         this.end();

@@ -176,7 +176,8 @@ for an open or a saved session's load, `sessionClaims.work(onLost)` for a detect
 step. A claim has `take(why)` (a request replaces the session: running work and earlier requests lose
 their claims; work replaces the results: other running work does), `lost`, `check()`
 (throws `SessionReplaced`; call it right after each `await`, before writing), `earlier()`,
-`afterEarlier()` and `end()`. Imports: none.
+`afterEarlier()`, `end()` and `drop(why)` (the user cancelled this work: lost, like one whose session was
+replaced). Imports: none.
 
 ### ui/log-panel.js
 Ring-buffer log with rAF-batched DOM flush. `initLogPanel`, `log(msg, level)`,
