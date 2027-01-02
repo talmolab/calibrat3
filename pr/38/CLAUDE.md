@@ -94,7 +94,7 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    decoded; after any start the leading frames of the first GOP are not fed; and a start in such a
    file finds the decoder empty (`_cleanStart`: a reset only if the display left samples in it).
    A seek during a batch makes it flush at the next GOP boundary, and costs decoding one GOP again.
-   Files without open GOPs take the same path as before. Guarded by
+   Batch decoding of files without open GOPs is as before. Guarded by
    `tests/e2e/open-gop-frames.mjs`; HEVC needs Google Chrome on a Mac (`CHANNEL=chrome`).
    A wanted image that still can't be decoded (a file cut at an open keyframe has lost the GOP its
    first frames need; a damaged one) has no record in the `DetectionStore`, not even an empty one:
