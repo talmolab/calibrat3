@@ -74,6 +74,10 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   Compute extrinsics works without it.
   The files pass through a proxy in the test that holds or slows them, and the minutes pass on
   Playwright's clock. `BASE` (default: starts `python3 server.py` on a free port).
+- **`sample-session-stalls.mjs`** — the same silence while the sample session opens: its board.toml,
+  its videos, one video half way, the first frame of one, a video during playback. The app says what
+  it could not read after a minute, keeps what it could, and the next try works; slow videos are not
+  given up. Same proxy (`stallingProxy` in `session-helpers.mjs`) and clock. `BASE` as above.
 - **`damaged-session-changes-nothing.mjs`** — "Load session" with a session file of the same
   videos (another calibration) that cannot be decoded (a damaged detection, per-frame
   intrinsics array or relative-pose list) or has a part in a shape the app never writes

@@ -14,57 +14,16 @@
  *      three files in turn when that one is never answered; slow, it is not cut off; then it runs
  *
  * The page's clock is Playwright's: minutes pass in the page at once, and nothing here waits them
- * out. The files come from `python3 server.py` (or BASE) through a proxy in this file that holds
+ * out. The files come from `python3 server.py` (or BASE) through a proxy (session-helpers.mjs) that holds
  * an answer back or passes it on piece by piece, so the browser sees real connections that stall.
  *
  * Run from the repo root: node tests/e2e/workers-server-stalls.mjs   (exit 0 = pass)
  * Env: BASE, HEADFUL=1, VERBOSE=1 (echo page console).
  */
 import { chromium } from 'playwright';
-import http from 'node:http';
-import { serve, reporter, banner, press, openSample, detect, intrinsics } from './session-helpers.mjs';
+import { serve, stallingProxy, reporter, banner, press, openSample, detect, intrinsics } from './session-helpers.mjs';
 
 const LIMIT_S = 300;   // simulated seconds after which a start that heard nothing must have given up
-const PIECE = 1 << 20;
-
-/** Passes every request on to `target`; an answer whose path a rule matches is held or comes in pieces. */
-async function stallingProxy(target) {
-    const rules = new Map();   // file name -> {pieces: how many pieces to let through so far, size: of one}
-    const waiting = new Set();
-    const server = http.createServer((req, res) => {
-        http.get(target + req.url, { headers: { ...req.headers, host: new URL(target).host } }, (up) => {
-            const chunks = [];
-            up.on('data', (c) => chunks.push(c));
-            up.on('end', () => {
-                const body = Buffer.concat(chunks), name = req.url.split('?')[0].split('/').pop();
-                let sent = 0;
-                const go = () => {
-                    const rule = rules.get(name);
-                    if (rule && rule.pieces === 0) return;   // accepted, and not a byte
-                    if (!res.headersSent) { res.writeHead(up.statusCode, up.headers); res.flushHeaders(); }
-                    const upTo = rule ? Math.min(body.length, rule.pieces * rule.size) : body.length;
-                    if (upTo > sent) { res.write(body.subarray(sent, upTo)); sent = upTo; }
-                    if (sent === body.length) { waiting.delete(go); res.end(); }
-                };
-                go.file = name;
-                waiting.add(go);
-                res.on('close', () => waiting.delete(go));
-                go();
-            });
-        }).on('error', () => res.destroy());
-    });
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const move = () => { for (const go of [...waiting]) go(); };
-    return {
-        base: `http://127.0.0.1:${server.address().port}`,
-        hold(name, pieces = 0, size = PIECE) { rules.set(name, { pieces, size }); },
-        /** Answer the next request for it; the ones held so far stay unanswered, as on a dead connection. */
-        forget(name) { rules.delete(name); for (const go of waiting) if (go.file === name) waiting.delete(go); },
-        another(name) { rules.get(name).pieces++; move(); },
-        free(name) { rules.delete(name); move(); },
-        stop() { server.closeAllConnections(); server.close(); },
-    };
-}
 
 const { base, stop } = await serve();
 const proxy = await stallingProxy(base);

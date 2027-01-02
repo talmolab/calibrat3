@@ -281,8 +281,9 @@ reduced-resolution `bitmapScale`), `iterateFrames(frames, {maxPending, signal})`
 (single sequential pass, GOP-grouped, back-pressured, yields `{frame, videoFrame}`; a frame that
 can't be decoded is not yielded), both with open GOPs (`hasOpenGops`, `leading`: CLAUDE.md 1c),
 `readSampleRange`, `close`, `stats`. `VideoController` — coalesced `seekToFrame`,
-`redraw`, playback, seekbar, keyboard, zoom/pan. `info.fragmented` says whether the
-file is a fragmented MP4. Imports: sample-table.
+`redraw`, playback, seekbar, keyboard, zoom/pan; a view whose video can't be read at a frame is left
+blank, stops playback and is reported (`onFrameUnread`), and the next seek tries again.
+`info.fragmented` says whether the file is a fragmented MP4. Imports: sample-table, server-read.
 
 ### loading/sample-table.js
 Pure (no DOM): an MP4's sample table through mp4box.js. `readSampleTable(MP4Box,
@@ -316,7 +317,14 @@ on the way (`startStep(step)`), so the page can tell a slow load from a stalled 
 `unlessQuiet(ready, limitMs, where)` — fails a start of the workers once none of them has said
 anything for `START_QUIET_MS` (60 s; 0 = never); `workerSpoke()` (any worker, of either pool,
 said something), `describeSteps(steps)`. Used by detect-pool and calib-client, which also limits the
-solver's load with it. Imports: none.
+solver's load with it, and server-read. Imports: none.
+
+### loading/server-read.js
+`readFromServer(url, options)` → `{response, body: Blob}` — `fetch` and the whole answer, or an error
+(`quiet: true`) and the request given up once the server has sent nothing for `START_QUIET_MS`. What
+arrives counts for the workers' clock, and what the workers say for this one. Used by video.js and
+folder-loader.js for the sample session, whose files come from the app's server.
+Imports: loading/worker-start.
 
 ### loading/detect-pool.js
 `DetectorPool({size, log, onReady, startQuietMs})` — `init`, `configure(board, options)` (options checked by
@@ -346,9 +354,10 @@ a request whose solver load hears nothing for `startQuietMs` fails, and the work
 `buildSession(entries)` (flat / nested layouts, board.toml discovery),
 `scanDirectoryHandle` (keeps the folder as `session.dirHandle`), `scanFileList`,
 `pickSessionFolder` (the picker alone: `{handle}` for `scanDirectoryHandle`), `loadSampleSession`,
-`VIDEO_EXT`. A board.toml that is there but can't be read or parsed is `session.boardError`.
+`VIDEO_EXT`. A board.toml that is there but can't be read or parsed is `session.boardError`;
+the sample's, when the server stopped answering, ends the open.
 `unopened(views)` lists the cameras whose video did not open, with the reasons (their `openError`).
-Imports: import-export/toml.
+Imports: import-export/toml, loading/server-read.
 
 ### loading/opencv-ready.js
 `waitForOpenCV(cvGlobal)` — resolves the initialized module for either UMD flavour.
@@ -435,6 +444,7 @@ with `--session-out` / `--report` next to the TOML.
 ## tests/
 - `harness.mjs` — environment-agnostic `test/run/assert/approx/loadText`; reports to
   `globalThis.__calibrat3TestReporter` when the browser runner installs one, else console.
+- `simulated-clock.mjs` — timers on a clock the test moves (`simulated(fn, globals)`, `watch(promise)`).
 - `run-mjs-tests.mjs` — runs each `test-*.mjs` in its own Node process.
 - `test-runner.html` — imports the same `test-*.mjs` files in the browser
   (`/tests/test-runner.html`, also on GitHub Pages).
@@ -443,6 +453,7 @@ with `--session-out` / `--report` next to the TOML.
   restores as it was; each part in a shape the app never writes refuses the file, names the part
   and changes nothing; frame numbers written as text restore as numbers), `test-session-claims` (who
   owns the state when opens, saved sessions and running steps overlap, in every order),
+  `test-server-read` (the sample session's files: the same limit, shared with the workers' start),
   `test-worker-start` (a start nobody answers fails and the next use starts the workers again, a slow one
   that moves is not cut off; the same for the bundle adjustment solver; simulated clock and workers).
 - `cli/test-worker-steps.mjs` (Node only) — the messages the real workers send while they start and while
