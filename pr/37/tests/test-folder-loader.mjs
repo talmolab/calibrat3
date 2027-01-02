@@ -141,4 +141,10 @@ test('scanDirectoryHandle keeps the picked folder so exports can be saved into i
     assert.equal(s.dirHandle, root);
 });
 
+test('unopened lists the cameras whose video did not open, those with one reason together', () => {
+    const view = (name, openError) => ({ name, openError });
+    assert.equal(unopened([view('back'), view('mid')]), '');
+    assert.equal(unopened([view('back', 'cut short'), view('mid'), view('side', 'HTTP 404'), view('top', 'cut short')]), 'back, top (cut short); side (HTTP 404)');
+});
+
 run();
