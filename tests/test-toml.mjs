@@ -63,7 +63,8 @@ test('the values a board.toml does not give are named', () => {
     for (const bad of ['"wide"', '0', '-24']) assert.deepEqual(missing(whole.replace(/^square_length.*$/m, `square_length = ${bad}`)), ['square_length'], `square_length = ${bad}:`);
     assert.deepEqual(missing(whole.replace(/^marker_bits.*$/m, 'marker_bits = 9')), ['marker_bits with dict_size'], 'no such dictionary:');
     assert.deepEqual(missing('preset = "CCT300200C"\n'), [], 'a preset gives them all:');
-    assert.deepEqual(missing('preset = "auto"\n'), [], 'Auto finds them in the video:');
+    assert.deepEqual(missing('preset = "auto"\n'), ['square_length'], 'Auto finds all but the size in the video:');
+    assert.deepEqual(missing('preset = "auto"\nsquare_length = 20\n'), [], 'Auto with its size:');
 });
 
 test('board.toml: anipose-style upper-case keys, metre units and legacy_pattern', () => {

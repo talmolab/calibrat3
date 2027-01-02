@@ -158,12 +158,13 @@ export const BOARD_VALUES = [
 
 /**
  * The BOARD_VALUES a board.toml's board (parseBoardToml) does not give: left out, not a number
- * above 0, or bits and size that name no dictionary. None for `preset = "auto"`, which identifies
- * the board from the video.
+ * above 0, or bits and size that name no dictionary. Of a board with `preset = "auto"` only
+ * square_length can be missing: Auto finds the rest in the video, where two sizes of the same grid
+ * look alike.
  */
 export function missingBoardValues(board) {
-    if (board.preset === 'auto') return [];
-    return BOARD_VALUES.filter(([name]) => (name === 'dictName' ? !board[name] : !(board[name] > 0)));
+    return BOARD_VALUES.filter(([name]) => (board.preset !== 'auto' || name === 'squareLength')
+        && (name === 'dictName' ? !board[name] : !(board[name] > 0)));
 }
 
 /**

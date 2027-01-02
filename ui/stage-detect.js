@@ -33,6 +33,7 @@ const AUTO_ENOUGH = AUTO_SEARCH.enough;
 const AUTO_MAX_FRAMES = AUTO_SEARCH.maxFrames;
 
 let urlPreset = null;          // ?board= in the page URL: wins over a board.toml
+let urlSquare = null;          // ?square= in the page URL: Auto's size hint
 let formBeforeFile = null;     // the board form as it was before a file (board.toml, saved session) filled it
 let autoObservations = null;   // Auto's marker detections so far (cleared when a session opens)
 
@@ -151,6 +152,9 @@ export function boardPresetChoice() { return $('boardPreset') ? $('boardPreset')
 /** The ?board= of the page URL when it set a preset or Auto (a board.toml then doesn't), else null. */
 export function boardSetByUrl() { return urlPreset; }
 
+/** True while the Square field holds the page URL's ?square=. */
+export function squareSetByUrl() { return urlSquare !== null && Number($('squareLength').value) === urlSquare; }
+
 function buildPresetSelect() {
     const sel = $('boardPreset');
     const groups = [];
@@ -200,7 +204,7 @@ function applyUrlBoard() {
     const v = params.get('board');
     const square = params.get('square');
     if (square !== null) {
-        if (Number(square) > 0) $('squareLength').value = Number(square);
+        if (Number(square) > 0) { urlSquare = Number(square); $('squareLength').value = urlSquare; }
         else showError(`?square=${square}: not a square size`);
     }
     if (v === null) return;
