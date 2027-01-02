@@ -87,6 +87,8 @@ try {
         new Promise(r => setTimeout(() => r('no answer in 60 s'), 60000)),
     ]));
 
+    // 4 workers of each kind on any machine: a count the pool already has restarts nothing, and the counts set below are 1 to 3
+    await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 6 }));
     await page.goto(`${BASE}/index.html`, { waitUntil: 'load' });
     await page.waitForFunction(() => document.getElementById('workerStatus').classList.contains('ok'), null, { timeout: 120000 });
     await page.click('#loadSampleBtn');
@@ -98,7 +100,9 @@ try {
 
     await stopServer();
     await setWorkers('detectionWorkers', 2);
-    step(`2. server stopped, Detect = 2: ${JSON.stringify(await pools())}`);
+    const down = await pools();
+    step(`2. server stopped, Detect = 2: ${JSON.stringify(down)}`);
+    if (down.ok || down.detect !== 0) problems.push(`Detect = 2 with the server stopped left ${JSON.stringify(down)} (expected a failed start and no workers)`);
     await startServer();
     await setWorkers('detectionWorkers', 3);
     const after = await pools();
