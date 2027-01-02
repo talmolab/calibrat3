@@ -133,7 +133,8 @@ app reads and its Export writes), read as the app reads it: `preset = "<id or SK
 values the file leaves out (the file's own values win), `preset = "auto"` identifies the board
 (its `square_length` is the size hint). `--board-x`, `--board-y`, `--square`, `--marker` and
 `--dict` override the file's values. Without a `board.toml` and without `--board`, all five are
-required: the CLI never guesses a board.
+required, and with one, those it leaves out (all five when it is empty): the CLI never guesses a
+board, and names the values it misses (exit status 2).
 
 - `--board <preset id | SKU>` (e.g. `calibio-300x200-coarse` or `CCT300200C`) uses that calib.io
   board as sold. It replaces `board.toml`, which is then not read for the board (the log and
