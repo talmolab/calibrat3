@@ -83,6 +83,10 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   request they wait for (the worker's real answer is held back until the other session is in):
   what Save session writes and the screen stay that session's. A refused file or a folder without
   videos leaves the running step to end as usual.
+- **`session-replaced-while-detecting.mjs`** — the same for "Detect current frame" and batch
+  detection, at each wait for the detect workers (Auto, the pattern probe, configure, the frames):
+  no corners, frame counts, thumbnails or board form of the old session in the new one, which then
+  detects.
 - **`overlapping-session-opens.mjs`** — a session asked for while another is still finding its
   files or opening its videos (the server's answer is held): a double click on Load sample session
   opens four views, the last one asked for is the one open, a folder without videos stops nothing,
@@ -93,7 +97,7 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
 - **`board-stays-with-its-session.mjs`** — after a folder with a 30 mm board.toml, a session whose
   board.toml is missing, empty, wrong, unreadable or answered with 503 gets the form's own values
   back, with an error banner when there is a file; a board typed by hand stays.
-  These four share `session-helpers.mjs` and start `python3 server.py` on a free port unless `BASE`
+  These five share `session-helpers.mjs` and start `python3 server.py` on a free port unless `BASE`
   is set.
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app
   on the same session. (1) Frame numbering: H.264 B-frame videos whose frames show their own

@@ -21,7 +21,7 @@
  * Run: node tests/e2e/session-replaced-while-calibrating.mjs   (env: BASE, HEADFUL=1, VERBOSE=1)
  */
 import { chromium } from 'playwright';
-import { serve, reporter, openApp, openSample, quiet, press, detect, intrinsics, extrinsics, bundleAdjustment, sessionJson, screenOf, differences, pickSessionFile, pickFolder, folders, waitLog, waitBanner, banner, logText } from './session-helpers.mjs';
+import { serve, reporter, openApp, openSample, quiet, press, hold, asked, release, otherCalibration, detect, intrinsics, extrinsics, bundleAdjustment, sessionJson, screenOf, differences, pickSessionFile, pickFolder, folders, waitLog, waitBanner, banner, logText } from './session-helpers.mjs';
 
 const { base, stop } = await serve();
 const browser = await chromium.launch({ headless: !process.env.HEADFUL });
@@ -39,32 +39,6 @@ const WAITS = [
     ['Revert', '#revertSbaBtn', 'reprojection', [extrinsics, bundleAdjustment]],
 ];
 
-/** From now on the workers' answers to `type` requests reach the app only after release(page). Resolves when one has been asked for. */
-const hold = (page, type) => page.evaluate((type) => {
-    const calib = window.__calibrat3.controllers.calib, request = calib.request;
-    const h = window.__held = {};
-    const released = new Promise((resolve) => { h.release = () => { calib.request = request; resolve(); }; });
-    h.asked = new Promise((resolve) => {
-        calib.request = function (t, ...rest) {
-            const answer = request.call(this, t, ...rest);
-            if (t !== type) return answer;
-            resolve();
-            return answer.then(async (v) => { await released; return v; }, async (e) => { await released; throw e; });
-        };
-    });
-}, type);
-const asked = (page) => page.evaluate(() => window.__held.asked);
-/** The answers arrive; wait until the step has done whatever it does with them. */
-const release = async (page) => { await page.evaluate(() => window.__held.release()); await quiet(page); };
-
-/** Another calibration of the same videos. */
-function otherCalibration(mine) {
-    const s = JSON.parse(JSON.stringify(mine));
-    s.board = { ...s.board, squareLength: 30, markerLength: 23.4375 };
-    for (const r of s.intrinsics) { r.fx *= 1.25; r.fy *= 1.25; r.K[0][0] *= 1.25; r.K[1][1] *= 1.25; }
-    for (const e of s.extrinsics) e.tvec = [e.tvec[0] + 50, e.tvec[1], e.tvec[2]];
-    return s;
-}
 const fx = (s) => s.intrinsics.map(r => (r ? r.fx.toFixed(1) : '-')).join(' / ') || 'none';
 
 try {
@@ -96,7 +70,7 @@ try {
                 await pickSessionFile(page, mine);
                 await waitLog(page, 'Restored session');
                 for (const step of before) await step(page);
-                await hold(page, request);
+                await hold(page, 'calib', 'request', request);
                 await press(page, button);
                 await asked(page);
                 if (how === 'loaded') { await pickSessionFile(page, other, 'other.calibrat3.json'); await waitLog(page, 'Restored session', 2); }
@@ -129,7 +103,7 @@ try {
             const page = await openApp(browser, base);
             await openSample(page);
             await detect(page);
-            await hold(page, 'intrinsics');
+            await hold(page, 'calib', 'request', 'intrinsics');
             await press(page, '#computeIntrinsicsBtn');
             await asked(page);
             await replace(page);

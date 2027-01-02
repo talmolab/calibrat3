@@ -169,8 +169,8 @@ there, not at `session-loaded`, which never comes when no video opens.
 
 ### ui/session-claims.js
 Which session `state` holds, and which running work belongs to it; no DOM. `sessionClaims.request(onLost)`
-for an open or a saved session's load, `sessionClaims.work(onLost)` for a calibration step. A claim has
-`take()` (replace the session: running work and earlier requests lose their claims), `lost`, `check()`
+for an open or a saved session's load, `sessionClaims.work(onLost)` for a detection or a calibration
+step. A claim has `take()` (replace the session: running work and earlier requests lose their claims), `lost`, `check()`
 (throws `SessionReplaced`; call it right after each `await`, before writing), `earlier()`,
 `afterEarlier()` and `end()`. Imports: none.
 
@@ -180,9 +180,9 @@ Ring-buffer log with rAF-batched DOM flush. `initLogPanel`, `log(msg, level)`,
 
 ### ui/stages.js
 `toggleStage/expandStage/collapseStage`, `setStageStatus`, `setupStageHeaders`,
-`Progress` (rAF-coalesced bar: show/set/hide/fail/cancel), `claimStep(name, progress)` (a calibration
-step's claim on the open session: when that is replaced, the bar goes and the log says the result is
-dropped), `showError/hideError`, `$`, `el`, `numInput/intInput`, `setEnabled`, `errorColor`, `nextTick`.
+`Progress` (rAF-coalesced bar: show/set/hide/fail/cancel), `claimStep(name, progress, onLost)` (a
+detection's or calibration step's claim on the open session: when that is replaced, the bar goes and
+the log says the result is dropped), `showError/hideError`, `$`, `el`, `numInput/intInput`, `setEnabled`, `errorColor`, `nextTick`.
 Imports: log-panel, session-claims.
 
 ### ui/video-panel.js
@@ -235,7 +235,7 @@ URL parameters (`boardSetByUrl`: a URL board wins over board.toml), Auto (`resol
 before the pattern probe: `pool.markers` on the current frame then up to 11 more, through
 calib/board-identify's `AUTO_SEARCH` and `sizeAmbiguityText`, cached per session), sampling info, the Detection settings panel (`getDetectionOptions`, `setDetectionForm`), `detectCurrentFrame`,
 `runBatchDetection` (sequential decode → pool, in-flight cap, cancel, throttled
-progress, summary log), `renderResults` (strip + virtual table + filters; hides them when there
+progress, summary log; both stop, writing nothing more, when another session is opened or loaded), `renderResults` (strip + virtual table + filters; hides them when there
 are no detections), `stepSampled`.
 Imports: app-state, calib/detection-store, calib/board, calib/board-presets,
 calib/board-identify, calib/frame-selection, calib/detection-options, log-panel, stages, frame-strip, virtual-table,
