@@ -198,7 +198,9 @@ Imports: app-state, loading/video, log-panel, stages, overlays, events.
 `startWorkers`, `setDetectionWorkersBusy`, `waitForDetectionWorkers` — top-bar
 Auto/manual worker counts, initialization, idle resizing, status and busy locks. The status
 follows each pool's `onReady`, so it clears "failed" once a detection or calibration request
-has started the workers again after a failed count change.
+has started the workers again after a failed count change. "Workers: failed, no answer" is a start
+that heard nothing (loading/worker-start.js); the status's tooltip says which pool failed and at
+which step.
 Imports: app-state, stages, log-panel, loading/detect-pool, loading/calib-client.
 Manual counts are not remembered across page loads. Text the field cannot parse ("3e",
 `validity.badInput`) is refused with a message like any other bad count, never read as Auto.
@@ -299,13 +301,23 @@ ffmpeg frames) instead of `image` skips the canvas. `markers` request: ArUco mar
 board configured), in each of a list of dictionaries until one finds enough, with every
 marker's 4 corners (board identification); takes `image` or `gray` too.
 
+### loading/load-opencv.js  (classic script, `importScripts`ed by both workers)
+`loadOpenCV()` — fetches opencv.js piece by piece and runs it, sending `{type:'starting', step}`
+on the way (`startStep(step)`), so the page can tell a slow load from a stalled one. From a
+`file:` URL (the command line) it is a plain `importScripts`.
+
+### loading/worker-start.js
+`unlessQuiet(ready, limitMs, where)` — fails a start of the workers once none of them has said
+anything for `START_QUIET_MS` (60 s; 0 = never); `workerSpoke()` (any worker, of either pool,
+said something), `describeSteps(steps)`. Used by detect-pool and calib-client. Imports: none.
+
 ### loading/detect-pool.js
-`DetectorPool({size, log, onReady})` — `init`, `configure(board, options)` (options checked by
+`DetectorPool({size, log, onReady, startQuietMs})` — `init`, `configure(board, options)` (options checked by
 calib/detection-options; settles once every worker has answered, and after one fails no board
 counts as configured, so the earlier settings are rebuilt when asked for again), `resize(n)`
 (idle only; 0 = Auto, `autoSize`; a pool that failed to start, e.g. a worker script that did not
-load, is dropped, so the next `resize`, `init` or `configure` starts it again at the count asked
-for; `onReady(ok)` reports each start that settles, whoever started it), `detect({frame, view, image | gray, width, height,
+load or never answered, is dropped, so the next `resize`, `init` or `configure` starts it again at the count asked
+for; `onReady(ok, error)` reports each start that settles, whoever started it), `detect({frame, view, image | gray, width, height,
 wantThumb})` → Promise, `markers({frame, view, image | gray, width, height, dictNames, enough})`
 → Promise (no configure needed), least-loaded dispatch, `stats`, `terminate`.
 
@@ -315,10 +327,10 @@ Requests: `intrinsics`, `extrinsics`, `reprojection`, `sba`, `ping`; replies `pr
 / `result` / `error` / `log`.
 
 ### loading/calib-client.js
-`CalibWorker({log, size, onBusyChange, onReady})` — a small pool (default `min(4, cores-2)`) so per-camera
+`CalibWorker({log, size, onBusyChange, onReady, startQuietMs})` — a small pool (default `min(4, cores-2)`) so per-camera
 intrinsics run in parallel; `init`, `resize` (0 = Auto), `request(type, payload, {onProgress})`, `terminate`.
 A pool that failed to start is dropped, so the next `resize`, `init` or `request` starts it again;
-`onReady(ok)` reports each start that settles, whoever started it.
+`onReady(ok, error)` reports each start that settles, whoever started it.
 
 ### loading/folder-loader.js
 `buildSession(entries)` (flat / nested layouts, board.toml discovery),
@@ -419,7 +431,10 @@ with `--session-out` / `--report` next to the TOML.
   `test-frame-selection`, `test-folder-loader`, `test-sba`, `test-toml`, `test-session-save` (a saved session
   restores as it was; each part in a shape the app never writes refuses the file, names the part
   and changes nothing; frame numbers written as text restore as numbers), `test-session-claims` (who
-  owns the state when opens, saved sessions and running steps overlap, in every order).
+  owns the state when opens, saved sessions and running steps overlap, in every order),
+  `test-worker-start` (a start nobody answers fails and the next use starts the workers again, a slow one
+  that moves is not cut off; simulated clock and workers).
+- `cli/test-worker-steps.mjs` (Node only) — the messages the real workers send while they start.
 - `cli/test-ffmpeg-frames.mjs` (Node only, needs ffmpeg) — ffmpeg frame N is the app's frame N
   on B-frame videos (H.264, fragmented H.264, fragmented HEVC) whose frames show their own
   number as a barcode (`cli/barcode-video.mjs`).

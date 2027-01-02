@@ -89,6 +89,13 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    `calibrateCamera`'s LM solve is cubic in the number of frames (a dense
    (9+6n)-sized system per iteration), which is why frames are subsampled for the
    fit (default 50) and every valid frame is only *evaluated* afterwards.
+2a. **A start of the workers that hears nothing for 60 s has failed** (`loading/worker-start.js`):
+   a stalled server sends neither `ready` nor an `error` event. The limit is on silence, not on the
+   whole start: up to 16 workers load 11 MB each from `server.py` (`no-store`), about six at a time,
+   which over a slow link takes minutes. Each worker reports its steps and, while opencv.js comes in,
+   its progress (`loading/load-opencv.js`); what one says resets the clock of both pools, because the
+   others may be waiting in line for a connection. A new step in a worker's start that can take long
+   calls `startStep`. The command line has no limit (`startQuietMs: 0`).
 3. **The main thread never loads OpenCV.** Overlays reproject with pure-JS
    `calib/geometry.js` (`projectPoints` from stored rvec/tvec).
 3a. **Work that waits holds a claim on the session it is for** (`ui/session-claims.js`). The
@@ -312,8 +319,8 @@ two stay the same.
   WASM). The vibe loaded `docs.opencv.org/4.x/opencv.js` which is a redirect to the
   latest 4.x — unpinned. We need the 4.7+ object API (`aruco_ArucoDetector`,
   `aruco_CharucoDetector`, `aruco_CharucoBoard`, `aruco_DetectorParameters`,
-  `aruco_RefineParameters`, `aruco_CharucoParameters`). Loaded only in workers via
-  `importScripts`. The UMD returns a Module or a Promise depending on the build —
+  `aruco_RefineParameters`, `aruco_CharucoParameters`). Loaded only in workers, by
+  `loading/load-opencv.js` (fetched, then `importScripts` of a blob URL). The UMD returns a Module or a Promise depending on the build —
   both workers handle both (see also `loading/opencv-ready.js`).
 - **@talmolab/sba-solver-wasm 0.2.0** (`lib/sba-solver-wasm/`). ESM; `wrapper.js`
   resolves the glue via `import.meta.url`, so keep the four runtime files together.
