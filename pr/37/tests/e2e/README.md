@@ -78,6 +78,10 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   after loading it with only the videos open: stage statuses, result sections, exclusion counts,
   TOML preview, Compute / Save / Export buttons. `BASE` (default: starts `python3 server.py` on
   a free port).
+- **`unopened-video-says-so.mjs`** — a session one or two of whose videos are missing, cut
+  short, no video at all or without a frame opens with the others, and the error banner names those cameras and the reason,
+  also when board.toml could not be read either. Starts its server as
+  the five below do.
 - **`session-replaced-while-calibrating.mjs`** — another session opened or loaded while Compute
   intrinsics, Compute extrinsics, bundle adjustment or Revert waits for a worker, once for each
   request they wait for (the worker's real answer is held back until the other session is in):
@@ -98,10 +102,7 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
 - **`board-stays-with-its-session.mjs`** — after a folder with a 30 mm board.toml, a session whose
   board.toml is missing, empty, wrong, unreadable or answered with 503 gets the form's own values
   back, with an error banner when there is a file; a board typed by hand stays.
-- **`unopened-video-says-so.mjs`** — a session one or two of whose videos are missing, cut
-  short, no video at all or without a frame opens with the others, and the error banner names those cameras and the reason,
-  also when board.toml could not be read either.
-  These six share `session-helpers.mjs` and start `python3 server.py` on a free port unless `BASE`
+  These five share `session-helpers.mjs` and start `python3 server.py` on a free port unless `BASE`
   is set.
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app
   on the same session. (1) Frame numbering: H.264 B-frame videos whose frames show their own
