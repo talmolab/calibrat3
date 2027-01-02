@@ -88,7 +88,8 @@ python3 server.py            # http://localhost:8080/  (adds HTTP Range support)
 ```
 
 1. **Load videos** — *Load sample session* (sleap-anipose `minimal_session`, 4 views)
-   or *Open session folder…*.
+   or *Open session folder…*. If a camera's video can't be opened, the session opens without
+   it, and the error banner says which one and why.
 2. **Detect** — check the board, optionally *Detect current frame (D)* to verify,
    set *Target samples* (or *every frame*), *Run batch detection*.
 3. **Intrinsics** — *Compute intrinsics*. Inspect the strip / plot / worst frames,

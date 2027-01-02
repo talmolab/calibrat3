@@ -27,7 +27,8 @@ export const CHUNK_SIZE = 1024 * 1024;
  * @param {(offset:number, size:number) => Promise<ArrayBuffer>} readBytes
  * @param {number} fileSize
  * @returns {Promise<{mp4, info, fragmented:boolean}>} the mp4box file (all samples
- *   parsed), its getInfo() from onReady, and whether the file is fragmented
+ *   parsed), its getInfo() from onReady, and whether the file is fragmented. Rejects for a file
+ *   without a moov box: one whose recording was cut short, or that is not an MP4
  */
 export async function readSampleTable(MP4Box, readBytes, fileSize, { chunkSize = CHUNK_SIZE } = {}) {
     const mp4 = MP4Box.createFile();
@@ -47,6 +48,8 @@ export async function readSampleTable(MP4Box, readBytes, fileSize, { chunkSize =
         offset = (next === undefined) ? offset + buf.byteLength : next;
         await new Promise(r => setTimeout(r, 0));
     }
+    // mp4box says nothing about a file it finds no moov in (onReady never comes, nor onError)
+    if (!resolved) throw new Error('no MP4 index (moov box) in the file: it was cut short, or is not an MP4');
     const info = await ready;
     const fragmented = !!info.isFragmented;
     if (fragmented && offset < fileSize) await appendFragments(mp4, readBytes, fileSize, offset, chunkSize, first);

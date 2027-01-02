@@ -5,6 +5,7 @@
  */
 
 import { state, controllers, resetCalibrationState } from './app-state.js';
+import { unopened } from '../loading/folder-loader.js';
 import { OnDemandVideoDecoder, VideoController } from '../loading/video.js';
 import { log, fmtMs } from './log-panel.js';
 import { $, el, setStageStatus, expandStage, showError, hideError, setEnabled } from './stages.js';
@@ -66,6 +67,7 @@ export function setupVideoPanel() {
  * loading/folder-loader.js), for the request that holds `claim` (ui/session-claims.js). Resolves
  * to true once they are open; to false when none could be opened, or when a request made later
  * took over meanwhile (that one owns `state` and the screen then, so nothing here touches them).
+ * A view whose video can't be opened is left out, and gets the reason as its `openError`.
  * @param {{views:Array<{name,source,path}>, board?:object, layout:string, rootName?:string, notes?:string[]}} session
  */
 export async function loadSession(session, claim) {
@@ -119,6 +121,7 @@ export async function loadSession(session, claim) {
             if (claim.lost) return null;
             item.querySelector('.view-status').className = 'view-status error';
             item.querySelector('.view-meta').textContent = err.message;
+            v.openError = err.message;
             log(`Failed to open ${v.name}: ${err.message}`, 'error');
             return null;
         }
@@ -138,7 +141,7 @@ export async function loadSession(session, claim) {
 
     if (state.views.length === 0) {
         setStageStatus('stage1', 'Failed', 'error');
-        showError('No video could be opened. Check the codec (H.264/H.265/VP8/VP9/AV1 via WebCodecs) and the folder layout.');
+        showError(`No video could be opened: ${unopened(session.views)}.`);
         return false;
     }
     // Bitmap cache budget. ImageBitmaps cost w*h*4 bytes. With many views the on-screen cells
@@ -167,7 +170,7 @@ export async function loadSession(session, claim) {
 
     await vc.seekToFrame(0);
     if (claim.lost) return false;
-    setStageStatus('stage1', `${state.views.length} views · ${state.totalFrames} frames`, 'complete');
+    setStageStatus('stage1', `${state.views.length}${state.views.length < n ? ` of ${n}` : ''} views · ${state.totalFrames} frames`, 'complete');
     setStageStatus('stage2', 'Ready');
     expandStage('stage2');
     setEnabled('detectCurrentBtn', true);

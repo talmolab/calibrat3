@@ -147,6 +147,7 @@ that could not be read or leaves values out (error banner) or is not there (log)
 redraws every stage, the TOML preview and the export buttons from the restored state, the parts
 the file leaves out too (a file without detections clears the open session's results from the
 screen); a file without a board leaves the board form as it is.
+`reportUnopened` adds to the error banner the cameras whose video could not be opened, and why.
 Imports: ui/app-state, ui/log-panel, ui/stages, ui/video-panel, ui/stage-*, ui/events,
 ui/session-claims, ui/worker-controls, loading/folder-loader, import-export/session-save.
 
@@ -184,15 +185,17 @@ Ring-buffer log with rAF-batched DOM flush. `initLogPanel`, `log(msg, level)`,
 `toggleStage/expandStage/collapseStage`, `setStageStatus`, `setupStageHeaders`,
 `Progress` (rAF-coalesced bar: show/set/hide/fail/cancel), `claimStep(name, progress, onLost)` (a
 detection's or calibration step's claim on the open session: when that is replaced, the bar goes and
-the log says the result is dropped), `showError/hideError`, `$`, `el`, `numInput/intInput`, `setEnabled`, `errorColor`, `nextTick`.
+the log says the result is dropped), `showError(msg, {add})` (with
+`add`, after what the banner already says), `hideError`, `$`, `el`, `numInput/intInput`, `setEnabled`, `errorColor`, `nextTick`.
 Imports: log-panel, session-claims.
 
 ### ui/video-panel.js
 `setupVideoPanel()` (VideoController, transport, seekbar, overlay toggles, resize
 handle), `loadSession(sessionDesc, claim)` (closes the open session and emits `session-closed`, opens
 decoders in parallel, builds canvases, emits `session-loaded`; stops, writing nothing more, when a
-later request takes over), `updateFrameInfo`, `registerKeyHandler`.
-Imports: app-state, loading/video, log-panel, stages, overlays, events.
+later request takes over; a view whose video can't be opened or has no frames is left out, the
+reason in its `openError`), `updateFrameInfo`, `registerKeyHandler`.
+Imports: app-state, loading/video, loading/folder-loader, log-panel, stages, overlays, events.
 
 ### ui/worker-controls.js
 `startWorkers`, `setDetectionWorkersBusy`, `waitForDetectionWorkers` — top-bar
@@ -286,7 +289,7 @@ MP4 (empty moov, samples listed in each moof — campy's videos, ffmpeg `-movfla
 frag_keyframe`) it then walks the rest box by box, giving mp4box every moof but only
 each mdat's header, through a `chunkSize` read window (payloads of larger fragments
 are skipped). `completeSamples(samples, fileSize)` drops frames cut off at the end of
-a crashed file; `trackDurationSec(track, samples)` is the header's duration, or the
+a crashed file, and a file without a moov is refused; `trackDurationSec(track, samples)` is the header's duration, or the
 samples' when the header says 0. Exports: `readSampleTable`, `completeSamples`,
 `trackDurationSec`, `CHUNK_SIZE`. Imports: none.
 
@@ -337,6 +340,7 @@ A pool that failed to start is dropped, so the next `resize`, `init` or `request
 `scanDirectoryHandle` (keeps the folder as `session.dirHandle`), `scanFileList`,
 `pickSessionFolder` (the picker alone: `{handle}` for `scanDirectoryHandle`), `loadSampleSession`,
 `VIDEO_EXT`. A board.toml that is there but can't be read or parsed is `session.boardError`.
+`unopened(views)` lists the cameras whose video did not open, with the reasons (their `openError`).
 Imports: import-export/toml.
 
 ### loading/opencv-ready.js
