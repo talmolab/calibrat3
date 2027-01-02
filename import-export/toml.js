@@ -149,6 +149,23 @@ export function parseBoardToml(text) {
     return { board, extra };
 }
 
+/** The five values that make a board: [its name in a board config, what board.toml calls it, the command line's flag]. */
+export const BOARD_VALUES = [
+    ['boardX', 'board_x', 'board-x'], ['boardY', 'board_y', 'board-y'],
+    ['squareLength', 'square_length', 'square'], ['markerLength', 'marker_length', 'marker'],
+    ['dictName', 'marker_bits with dict_size', 'dict'],
+];
+
+/**
+ * The BOARD_VALUES a board.toml's board (parseBoardToml) does not give: left out, not a number
+ * above 0, or bits and size that name no dictionary. None for `preset = "auto"`, which identifies
+ * the board from the video.
+ */
+export function missingBoardValues(board) {
+    if (board.preset === 'auto') return [];
+    return BOARD_VALUES.filter(([name]) => (name === 'dictName' ? !board[name] : !(board[name] > 0)));
+}
+
 /**
  * Parse a calibration.toml (sleap-anipose / anipose format) back into camera
  * records. Used by session load and by tests.

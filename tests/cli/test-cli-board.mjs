@@ -64,6 +64,7 @@ if (!haveFfmpeg) {
         ['no-dict-size', toml({ dict_size: null }), /marker_bits with dict_size/, ['--dict']],
         ['no-such-dict', toml({ marker_bits: 9 }), /marker_bits with dict_size/, ['--dict']],
         ['not-a-number', toml({ square_length: '"wide"' }), /square_length/, ['--square']],
+        ['zero', toml({ square_length: 0 }), /square_length/, ['--square']],
     ];
     for (const [name, text, says, flags] of INCOMPLETE) {
         test(`board.toml ${name}: exit 2 saying what is missing, never the default 8 x 11, 24 mm board`, () => {

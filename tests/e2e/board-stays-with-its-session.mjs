@@ -56,6 +56,9 @@ try {
         ['a folder without a board.toml', (page) => pickFolder(page, noBoard), null],
         ['a folder with an empty board.toml', (page) => pickFolder(page, disk.make('empty', SAMPLE_VIEWS, '')), UNREADABLE],
         ['a folder whose board.toml names an unknown board', (page) => pickFolder(page, disk.make('unknown', SAMPLE_VIEWS, 'preset = "no-such-board"\n')), UNREADABLE],
+        ['a folder whose board.toml is cut off after board_y', (page) => pickFolder(page, disk.make('cut_off', SAMPLE_VIEWS, 'board_x = 12\nboard_y = 9\n')), 'no usable square_length, marker_length, marker_bits with dict_size', { boardX: '12', boardY: '9', boardPattern: 'new' }],
+        ['a folder whose board.toml has no square_length', (page) => pickFolder(page, disk.make('no_square', SAMPLE_VIEWS, BOARD_30MM.replace(/square_length.*\n/, ''))), 'no usable square_length.', { boardX: '10', boardY: '7', markerLength: '22', boardPattern: 'new' }],
+        ['a folder whose board.toml says square_length = 0', (page) => pickFolder(page, disk.make('zero_square', SAMPLE_VIEWS, BOARD_30MM.replace('30.0', '0'))), 'no usable square_length.', { boardX: '10', boardY: '7', markerLength: '22', boardPattern: 'new' }],
         ['the sample session, its board.toml answering 503', async (page) => {
             await page.route('**/sample_session/board.toml', (route) => route.fulfill({ status: 503, body: 'busy' }));
             await page.click('#loadSampleBtn');
@@ -64,17 +67,19 @@ try {
     if (process.getuid?.() === 0) console.log('skipped as root: a board.toml the browser may not read');
     else CASES.push(['a folder whose board.toml the browser may not read', (page) => pickThroughDevTools(page, locked), UNREADABLE]);
 
-    for (const [what, open, message] of CASES) {
+    for (const [what, open, message, given = {}] of CASES) {
         await t.scenario(what, async () => {
             const page = await openApp(browser, base);
             await pickFolder(page, thirty);
             await opened(page);
             const first = `${await square(page)} mm ${await label(page)}`;
-            if (first !== '30 mm (from board.toml)') throw new Error(`setup: the first folder's board is ${first}`);
+            if (first !== '30 mm (from board.toml)' || await banner(page)) throw new Error(`setup: the first folder's board is ${first}, banner ${await banner(page)}`);
             await open(page);
             await opened(page, 2);
-            t.check(await form(page) === STARTING && await square(page) === 24, `${what}, after a 30 mm one: the form is back to its starting values`, `${await form(page)} (${await square(page)} mm in use)`);
-            t.check(!/\(from /.test(await label(page)), `${what}: the form does not say its board is from a file`, await label(page));
+            // What the file gives, and for the rest the form's own values, never the last folder's.
+            const want = STARTING.split(' ').map((v, i) => given[FIELDS[i]] ?? v).join(' ');
+            t.check(await form(page) === want && await square(page) === 24, `${what}, after a 30 mm one: the form holds ${Object.keys(given).length ? 'what the file gives and' : ''} its starting values`, `${await form(page)} (${await square(page)} mm in use)`);
+            t.check(Object.keys(given).length ? /^\(from board\.toml, except .*square_length/.test(await label(page)) : !/\(from /.test(await label(page)), `${what}: the form says which values are not from the file`, await label(page));
             const shown = await banner(page), said = await logText(page);
             if (message) t.check(!!shown && shown.includes('board.toml') && shown.includes(message), `${what}: the error banner says so`, shown);
             else t.check(!shown && said.includes('No board.toml in this folder'), `${what}: the log says so`, shown);

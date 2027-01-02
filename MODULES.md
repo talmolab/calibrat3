@@ -143,7 +143,7 @@ session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`. Ev
 saved session's load goes through `asked`, which holds its claim (ui/session-claims) from the click
 until it has ended: the last session asked for is the one open, and a saved session waits for the
 opens asked for before it. `useSessionBoard` fills the board form from board.toml, or reports one
-that could not be read (error banner) or is not there (log). A restored session
+that could not be read or leaves values out (error banner) or is not there (log). A restored session
 redraws every stage, the TOML preview and the export buttons from the restored state, the parts
 the file leaves out too (a file without detections clears the open session's results from the
 screen); a file without a board leaves the board form as it is.
@@ -335,7 +335,8 @@ Imports: import-export/toml.
 `calibrationTomlFromResults({viewNames, intrinsics, extrinsics, referenceView, board,
 sessionName, sampledFrames, refinedBySba, reproj})` (the Export stage's TOML, shared with
 the command line), `generateCalibrationToml(cameras, meta)`, `parseCalibrationToml`, `generateBoardToml`,
-`parseBoardToml`, `parseSimpleToml`, `parseTomlTables`. board.toml's `preset` key: a preset
+`parseBoardToml`, `missingBoardValues(board)` (which of the five `BOARD_VALUES` a board.toml does not
+give: the app warns, the command line stops), `parseSimpleToml`, `parseTomlTables`. board.toml's `preset` key: a preset
 id or SKU fills the values the file leaves out (the file's own win), `"auto"` sets
 `board.preset = 'auto'`; the writer adds `preset = "<id>"` when the board is a preset.
 Imports: calib/board, calib/board-presets.

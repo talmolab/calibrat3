@@ -17,6 +17,7 @@ import { setupExportStage } from '../ui/stage-export.js';
 import { startWorkers } from '../ui/worker-controls.js';
 import { loadSampleSession, pickSessionFolder, scanDirectoryHandle, scanFileList } from '../loading/folder-loader.js';
 import { validateSession, restoreSession } from '../import-export/session-save.js';
+import { missingBoardValues } from '../import-export/toml.js';
 import { emit } from '../ui/events.js';
 import { sessionClaims } from '../ui/session-claims.js';
 import { setupGalleryToggles } from '../ui/gallery.js';
@@ -114,8 +115,17 @@ function useSessionBoard(session) {
     const empty = session.board && !Object.keys(session.board).length;
     const error = empty ? `${session.boardPath}: no board values in it` : session.boardError;
     if (session.board && !empty) {
-        setBoardForm(session.board, session.boardPath || 'board.toml');
-        log(`Board from ${session.boardPath}: ${boardText()}`, 'success');
+        // A value the file leaves out is the form's own: say so, or it passes for the file's.
+        const missing = missingBoardValues(session.board), keys = missing.map(([, key]) => key).join(', ');
+        const given = { ...session.board };
+        for (const [name] of missing) delete given[name];
+        setBoardForm(given, session.boardPath || 'board.toml');
+        log(`Board from ${session.boardPath}: ${boardText()}`, missing.length ? 'info' : 'success');
+        if (!missing.length) return;
+        setBoardSource(`(from ${session.boardPath}, except ${keys})`);
+        const msg = `${session.boardPath} gives no usable ${keys}. The board form holds ${boardText()}, where ${missing.length > 1 ? 'those values are' : 'that value is'} not from this session: check ${missing.length > 1 ? 'them' : 'it'} before you detect.`;
+        showError(msg);
+        log(msg, 'warn');
     } else if (error) {
         setBoardSource('(board.toml could not be read)');
         const msg = `The session's board.toml could not be read (${error}). The board form holds ${boardText()}, which is not from this session: set its board before you detect.`;
