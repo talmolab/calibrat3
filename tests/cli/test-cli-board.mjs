@@ -53,6 +53,55 @@ test('unknown --board, or --board with the custom board flags: exit 2', () => {
 if (!haveFfmpeg) {
     test('ffmpeg not found: skipped', () => {});
 } else {
+    // board.toml, what the message must name, the flags it must ask for
+    const SAMPLE_VALUES = { board_x: 8, board_y: 11, square_length: 24, marker_length: 18.75, marker_bits: 4, dict_size: 1000 };
+    const toml = (over = {}) => Object.entries({ ...SAMPLE_VALUES, ...over }).filter(([, v]) => v !== null).map(([k, v]) => `${k} = ${v}\n`).join('');
+    const INCOMPLETE = [
+        ['empty', '', /no board values/, ['--board-x', '--board-y', '--square', '--marker', '--dict']],
+        ['comments-only', '# board of the rig\n\n', /no board values/, ['--board-x', '--board-y', '--square', '--marker', '--dict']],
+        ['cut-off', 'board_x = 8\nboard_y = 11\n', /square_length, marker_length, marker_bits with dict_size/, ['--square', '--marker', '--dict']],
+        ['no-square', toml({ square_length: null }), /square_length/, ['--square']],
+        ['no-dict-size', toml({ dict_size: null }), /marker_bits with dict_size/, ['--dict']],
+        ['no-such-dict', toml({ marker_bits: 9 }), /marker_bits with dict_size/, ['--dict']],
+        ['not-a-number', toml({ square_length: '"wide"' }), /square_length/, ['--square']],
+    ];
+    for (const [name, text, says, flags] of INCOMPLETE) {
+        test(`board.toml ${name}: exit 2 saying what is missing, never the default 8 x 11, 24 mm board`, () => {
+            const r = cli([sessionWithBoardToml(name, text)], name);
+            assert.equal(r.code, 2, r.stderr || `calibrated with ${JSON.stringify(r.report?.board)}:`);
+            assert.ok(r.stderr.includes('board.toml') && says.test(r.stderr), r.stderr);
+            const asked = [...new Set(r.stderr.match(/--(board-x|board-y|square|marker|dict)\b/g))].sort();
+            assert.deepEqual(asked, flags.slice().sort(), `the flags it asks for: ${r.stderr}`);
+            assert.ok(!existsSync(r.out), 'no calibration.toml');
+        });
+    }
+
+    test('a board flag without a value (--dict "$DICT", DICT unset): exit 2 naming it, with or without the value in board.toml', () => {
+        const noDict = sessionWithBoardToml('empty-flag', toml({ dict_size: null }));
+        for (const [session, flag] of [[noDict, 'dict'], ...['board-x', 'board-y', 'square', 'marker', 'dict'].map(f => [SAMPLE, f])]) {
+            const r = cli([session, `--${flag}`, ''], `empty-${flag}`);
+            assert.equal(r.code, 2, `--${flag} '': ${r.stderr || `calibrated with ${JSON.stringify(r.report?.board)}`}:`);
+            assert.ok(r.stderr.includes(`--${flag}: no value given`), r.stderr);
+            assert.ok(!existsSync(r.out), 'no calibration.toml');
+        }
+    });
+
+    test('an empty board.toml with all five board flags: the flags are the board, and the report says so', () => {
+        const r = cli([sessionWithBoardToml('empty-flags', ''), '--board-x', '8', '--board-y', '11', '--square', '30', '--marker', '23.4', '--dict', 'DICT_4X4_1000'], 'empty-flags');
+        assert.equal(r.code, 0, r.stderr);
+        const b = r.report.board;
+        assert.deepEqual([b.boardX, b.boardY, b.squareLength, b.markerLength, b.dictName], [8, 11, 30, 23.4, 'DICT_4X4_1000']);
+        assert.deepEqual([b.source, b.boardToml, b.boardTomlUsed, b.overrides], ['board-flags', 'board.toml', false, []]);
+    });
+
+    test('a flag completes a board.toml that leaves a value out', () => {
+        const r = cli([sessionWithBoardToml('completed', toml({ square_length: null })), '--square', '30'], 'completed');
+        assert.equal(r.code, 0, r.stderr);
+        const b = r.report.board;
+        assert.deepEqual([b.boardX, b.boardY, b.squareLength, b.markerLength, b.dictName], [8, 11, 30, 18.75, 'DICT_4X4_1000']);
+        assert.deepEqual([b.source, b.boardTomlUsed], ['board.toml', true]);
+    });
+
     test('--board auto on a board that is not calib.io: exit 3, report says why, board.toml not used', () => {
         const r = cli([SAMPLE, '--board', 'auto'], 'auto-sample');
         assert.equal(r.code, 3, r.stderr);
