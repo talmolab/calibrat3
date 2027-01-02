@@ -76,6 +76,16 @@ if (!haveFfmpeg) {
         });
     }
 
+    test('a board flag without a value (--dict "$DICT", DICT unset): exit 2 naming it, with or without the value in board.toml', () => {
+        const noDict = sessionWithBoardToml('empty-flag', toml({ dict_size: null }));
+        for (const [session, flag] of [[noDict, 'dict'], ...['board-x', 'board-y', 'square', 'marker', 'dict'].map(f => [SAMPLE, f])]) {
+            const r = cli([session, `--${flag}`, ''], `empty-${flag}`);
+            assert.equal(r.code, 2, `--${flag} '': ${r.stderr || `calibrated with ${JSON.stringify(r.report?.board)}`}:`);
+            assert.ok(r.stderr.includes(`--${flag}: no value given`), r.stderr);
+            assert.ok(!existsSync(r.out), 'no calibration.toml');
+        }
+    });
+
     test('an empty board.toml with all five board flags: the flags are the board, and the report says so', () => {
         const r = cli([sessionWithBoardToml('empty-flags', ''), '--board-x', '8', '--board-y', '11', '--square', '30', '--marker', '23.4', '--dict', 'DICT_4X4_1000'], 'empty-flags');
         assert.equal(r.code, 0, r.stderr);

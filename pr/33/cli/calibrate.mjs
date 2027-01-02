@@ -570,6 +570,9 @@ function listBoards() {
 
 /** --board and --square as given: {flag, preset, auto, square}. */
 function boardRequest(a) {
+    // --dict "$DICT" with DICT unset: an empty value is neither the file's nor one of the user's.
+    const empty = BOARD_VALUES.map(([, flag]) => flag).filter(flag => a[flag] !== undefined && !a[flag].trim());
+    if (empty.length) throw new UsageError(`${empty.map(k => `--${k}`).join(', ')}: no value given. Give one, or leave the flag out to use board.toml's`);
     let square = null;
     if (a.square !== undefined) {
         square = Number(a.square);
