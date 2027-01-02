@@ -25,7 +25,8 @@ Read the documentation at https://talmolab.github.io/luc3d-docs/#camera-calibrat
   - anipose-style: `{root}/{view}/calibration_images/*.mp4` (also `calibration/`)
 
   A `board.toml` next to the videos fills in the board form for that session; the app says so
-  when there is none or it can't be read, and never keeps the last folder's. A calib.io ChArUco board can be
+  when there is none, it can't be read or it leaves a value out, and never keeps the last
+  folder's. A calib.io ChArUco board can be
   picked from *Board preset*, or found from its markers with *Auto* (`?board=auto`,
   `?board=CCT300200C`, or `preset = "…"` in board.toml for headless runs; the command line
   takes `--board CCT300200C` or `--board auto --square 20`).

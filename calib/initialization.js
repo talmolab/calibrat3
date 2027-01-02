@@ -10,13 +10,14 @@ import { state, controllers } from '../ui/app-state.js';
 import { initLogPanel, log } from '../ui/log-panel.js';
 import { $, setupStageHeaders, showError, setStageStatus, expandStage, setEnabled } from '../ui/stages.js';
 import { setupVideoPanel, loadSession, registerKeyHandler } from '../ui/video-panel.js';
-import { setupDetectStage, setBoardForm, setBoardSource, setDetectionForm, boardSetByUrl, boardPresetChoice, renderResults as renderDetections } from '../ui/stage-detect.js';
+import { setupDetectStage, setBoardForm, setBoardSource, setDetectionForm, boardSetByUrl, squareSetByUrl, boardPresetChoice, renderResults as renderDetections } from '../ui/stage-detect.js';
 import { setupIntrinsicsStage, toggleIntrinsicsExclusion, stepWorst as stepWorstIntr, renderResults as renderIntrinsics } from '../ui/stage-intrinsics.js';
 import { setupExtrinsicsStage, toggleExtrinsicsExclusion, stepWorst as stepWorstExtr } from '../ui/stage-extrinsics.js';
 import { setupExportStage } from '../ui/stage-export.js';
 import { startWorkers } from '../ui/worker-controls.js';
 import { loadSampleSession, pickSessionFolder, scanDirectoryHandle, scanFileList } from '../loading/folder-loader.js';
 import { validateSession, restoreSession } from '../import-export/session-save.js';
+import { missingBoardValues } from '../import-export/toml.js';
 import { emit } from '../ui/events.js';
 import { sessionClaims } from '../ui/session-claims.js';
 import { setupGalleryToggles } from '../ui/gallery.js';
@@ -114,8 +115,20 @@ function useSessionBoard(session) {
     const empty = session.board && !Object.keys(session.board).length;
     const error = empty ? `${session.boardPath}: no board values in it` : session.boardError;
     if (session.board && !empty) {
-        setBoardForm(session.board, session.boardPath || 'board.toml');
-        log(`Board from ${session.boardPath}: ${boardText()}`, 'success');
+        // A value the file leaves out is the form's own: say so, or it passes for the file's.
+        // Auto's size may also come from ?square= in the page URL, which is there for that.
+        const auto = session.board.preset === 'auto';
+        const missing = auto && squareSetByUrl() ? [] : missingBoardValues(session.board), keys = missing.map(([, key]) => key).join(', ');
+        const given = { ...session.board };
+        for (const [name] of missing) delete given[name];
+        setBoardForm(given, session.boardPath || 'board.toml');
+        log(`Board from ${session.boardPath}: ${boardText()}`, missing.length ? 'info' : 'success');
+        if (!missing.length) return;
+        setBoardSource(`(from ${session.boardPath}, except ${keys})`);
+        const msg = auto ? `${session.boardPath} says preset = "auto" but gives no usable square_length. Auto takes the size in the board form, square ${state.board.squareLength}, to tell apart boards sold in several sizes. It is not from this session: check it before you detect.`
+            : `${session.boardPath} gives no usable ${keys}. The board form holds ${boardText()}, where ${missing.length > 1 ? 'those values are' : 'that value is'} not from this session: check ${missing.length > 1 ? 'them' : 'it'} before you detect.`;
+        showError(msg);
+        log(msg, 'warn');
     } else if (error) {
         setBoardSource('(board.toml could not be read)');
         const msg = `The session's board.toml could not be read (${error}). The board form holds ${boardText()}, which is not from this session: set its board before you detect.`;
