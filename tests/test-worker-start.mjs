@@ -20,10 +20,10 @@ class FakeWorker extends EventTarget {
     constructor() { super(); this.terminated = false; FakeWorker.all.push(this); }
     says(data) { this.dispatchEvent(new MessageEvent('message', { data })); }
     breaks(message) { this.dispatchEvent(Object.assign(new Event('error'), { message })); }
-    /** Answers what the tests below ask of a worker that is ready; 'sba' waits for the test to answer. */
+    /** Answers what the tests below ask of a worker that is ready; 'sba' and 'intrinsics' wait for the test to answer. */
     postMessage(m) {
         this.asked = m;
-        if (m.type !== 'sba' && m.type !== 'giveUp') this.says(m.type === 'configure' ? { type: 'configured' } : { type: 'result', requestId: m.requestId, result: 'pong' });
+        if (!['sba', 'intrinsics', 'giveUp'].includes(m.type)) this.says(m.type === 'configure' ? { type: 'configured' } : { type: 'result', requestId: m.requestId, result: 'pong' });
     }
     terminate() { this.terminated = true; }
 }
@@ -165,8 +165,8 @@ async function adjusting(clock) {
     const pool = new CalibWorker({ size: 1 }), start = pool.init(), [worker] = FakeWorker.all;
     worker.says({ type: 'ready' });
     await start;
-    const ask = async () => {
-        const outcome = watch(pool.request('sba', {}));
+    const ask = async (type = 'sba') => {
+        const outcome = watch(pool.request(type, {}));
         await clock.settle();
         const { requestId } = worker.asked;
         return { outcome, requestId, says: (type, more) => worker.says({ type, requestId, ...more }) };
@@ -206,6 +206,21 @@ test('bundle adjustment: a solver that comes slowly is not cut off, nor is a lon
     says('result', { result: {} });
     await clock.settle();
     assert.equal(outcome.state, 'done', 'its result:');
+}));
+
+test('bundle adjustment: the silence of a worker busy with another request is not a solver that never comes', () => simulated(async (clock) => {
+    const { ask } = await adjusting(clock);
+    const first = await ask(), second = await ask(), intrinsics = await ask('intrinsics');
+    first.says('loading', { step: 'waiting for wrapper.js' });
+    second.says('loading', { step: 'waiting for wrapper.js' });
+    await clock.pass(5 * MIN);
+    assert.deepEqual([first.outcome.state, second.outcome.state], ['waiting', 'waiting'], 'while intrinsics are computed in that worker, 5 minutes:');
+    intrinsics.says('result', { result: {} });
+    await clock.pass(MIN / 2);
+    assert.equal(first.outcome.state, 'waiting', 'half a minute after that:');
+    await clock.pass(MIN);
+    assert.deepEqual([first.outcome.state, second.outcome.state], ['failed', 'failed'], 'a minute and a half after that:');
+    assert.equal(clock.timers.size, 0, 'timers left running');
 }));
 
 test('bundle adjustment: stopping or breaking the worker while the solver loads leaves no timer', () => simulated(async (clock) => {

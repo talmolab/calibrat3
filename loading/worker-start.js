@@ -28,14 +28,16 @@ export function workerSpoke() {
  * @param {Promise} ready settles when all workers of a pool have answered
  * @param {number} limitMs silence after which the start has failed; 0: never
  * @param {() => string} where what the workers were doing when last heard of, for the error
+ * @param {() => boolean} [busy] the worker is computing and can't speak, so its silence says nothing
  * @returns {Promise} `ready`, or an error with `quiet: true` after limitMs of silence
  */
-export function unlessQuiet(ready, limitMs, where) {
+export function unlessQuiet(ready, limitMs, where, busy = () => false) {
     if (!limitMs) return ready;
     return new Promise((resolve, reject) => {
         const start = { quiet: 0 };
         waiting.add(start);
         const timer = setInterval(() => {
+            if (busy()) { start.quiet = 0; return; }
             if (++start.quiet < STEPS) return;
             over();
             reject(Object.assign(new Error(`no answer for ${Math.round(limitMs / 1000)} s (${where()})`), { quiet: true }));
