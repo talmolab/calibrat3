@@ -62,6 +62,12 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   server goes away for a moment: a count set while it is stopped fails, and once it is back a
   new count, or "Detect current frame" with no other change, starts the workers again with no
   reload. Starts, stops and restarts its own `python3 server.py` on a free port (no `BASE`).
+- **`workers-server-stalls.mjs`** — the server accepts the connection and then sends nothing: a
+  worker script that never answers (after a count change, and while the page opens) or an opencv.js
+  that stops on the way fails after a minute of silence, unlocks the count, says so in the top bar,
+  and the next action starts the workers again; an opencv.js that comes in slowly is never cut off.
+  The files pass through a proxy in the test that holds or slows them, and the minutes pass on
+  Playwright's clock. `BASE` (default: starts `python3 server.py` on a free port).
 - **`damaged-session-changes-nothing.mjs`** — "Load session" with a session file of the same
   videos (another calibration) that cannot be decoded (a damaged detection, per-frame
   intrinsics array or relative-pose list) or has a part in a shape the app never writes

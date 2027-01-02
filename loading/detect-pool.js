@@ -7,12 +7,14 @@
  */
 
 import { normalizeDetectionOptions, detectorKey } from '../calib/detection-options.js';
+import { START_QUIET_MS, workerSpoke, unlessQuiet, describeSteps } from './worker-start.js';
 
 export class DetectorPool {
     /**
-     * @param {{size?:number, workerUrl?:string|URL, log?:Function, onReady?:(ok:boolean)=>void}} [opts]
-     *   onReady: called each time a start of the workers settles (true: ready, false: failed),
+     * @param {{size?:number, workerUrl?:string|URL, log?:Function, onReady?:(ok:boolean, error?:Error)=>void, startQuietMs?:number}} [opts]
+     *   onReady: called each time a start of the workers settles (true: ready, false: failed, and why),
      *   whoever started it: a resize, a configure or a detection.
+     *   startQuietMs: a start fails after this long without a word from a worker (worker-start.js); 0: never.
      */
     constructor(opts = {}) {
         const hw = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
@@ -22,6 +24,7 @@ export class DetectorPool {
         this.workerUrl = opts.workerUrl || new URL('./detect-worker.js', import.meta.url);
         this.log = opts.log || (() => {});
         this.onReady = opts.onReady || (() => {});
+        this.startQuietMs = opts.startQuietMs ?? START_QUIET_MS;
         this.workers = [];
         this.pending = new Map();   // requestId -> {resolve, reject, workerIdx}
         this.inFlight = [];
@@ -34,20 +37,22 @@ export class DetectorPool {
 
     /**
      * Spawn workers and wait for their OpenCV runtimes. Idempotent. A pool that fails to start
-     * (a worker script that did not load) is dropped, so the next call starts it again.
+     * (a worker script that did not load, or never answered) is dropped, so the next call starts it again.
      */
     init() {
         if (this._readyPromise) return this._readyPromise;
         const ready = (async () => {
             const t0 = performance.now();
-            const readies = [];
+            const readies = [], steps = [];
             for (let i = 0; i < this.size; i++) {
                 const w = new Worker(this.workerUrl);
                 this.workers.push(w);
                 this.inFlight.push(0);
+                steps.push('waiting for detect-worker.js');
                 readies.push(new Promise((resolve, reject) => {
                     const onMsg = (e) => {
-                        if (e.data.type === 'ready') { w.removeEventListener('message', onMsg); resolve(); }
+                        if (e.data.type === 'starting') { steps[i] = e.data.step; workerSpoke(); }
+                        else if (e.data.type === 'ready') { w.removeEventListener('message', onMsg); steps[i] = null; workerSpoke(); resolve(); }
                         else if (e.data.type === 'error' && !e.data.requestId) { w.removeEventListener('message', onMsg); reject(new Error(e.data.error)); }
                     };
                     w.addEventListener('message', onMsg);
@@ -56,14 +61,14 @@ export class DetectorPool {
                 w.addEventListener('message', (e) => this._onMessage(i, e.data));
                 w.addEventListener('error', (ev) => this._failAll(i, new Error(ev.message || 'worker error')));
             }
-            await Promise.all(readies);
+            await unlessQuiet(Promise.all(readies), this.startQuietMs, () => describeSteps(steps));
             this.log(`Detection pool ready: ${this.size} worker(s), OpenCV initialized in ${(performance.now() - t0).toFixed(0)} ms`, 'success');
         })();
         this._readyPromise = ready;
         // Runs before any caller sees the outcome: a cached rejection would fail every later
         // resize, configure and detection for good. A start that a resize replaced says nothing.
         ready.then(() => { if (this._readyPromise === ready) this.onReady(true); },
-            () => { if (this._readyPromise === ready) { this.terminate(); this.onReady(false); } });
+            (e) => { if (this._readyPromise === ready) { this.terminate(); this.onReady(false, e); } });
         return ready;
     }
 

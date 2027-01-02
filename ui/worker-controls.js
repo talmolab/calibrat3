@@ -17,7 +17,9 @@ function render() {
         input.disabled = !!entry.update || entry.locked || entry.pool.pending.size > 0;
     }
     const failed = entries.some(e => e.failed), ready = entries.every(e => e.ready);
-    $('workerStatus').textContent = failed ? 'Workers: failed' : ready ? 'Workers:' : 'Workers: loading…';
+    const why = entries.filter(e => e.failed && e.error).map(e => `${e.name} workers failed: ${e.error.message}.`);
+    $('workerStatus').textContent = failed ? `Workers: failed${entries.some(e => e.failed && e.error?.quiet) ? ', no answer' : ''}` : ready ? 'Workers:' : 'Workers: loading…';
+    $('workerStatus').title = failed ? [...why, 'The next detection, calibration or count change starts them again.'].join(' ') : '';
     $('workerStatus').className = `worker-status${failed ? ' err' : ready ? ' ok' : ''}`;
 }
 
@@ -28,6 +30,7 @@ function update(entry, count) {
         entry.ready = true;
     }).catch(e => {
         entry.failed = true;
+        entry.error = e;
         showError(`${entry.name} workers failed: ${e.message}`);
         throw e;
     }).finally(() => { entry.update = null; render(); });
@@ -40,15 +43,16 @@ function update(entry, count) {
  * start again from a detection or a calibration request, so the status follows the pool, not
  * only update().
  */
-function settled(entry, ok) {
+function settled(entry, ok, error) {
     entry.ready = ok;
     entry.failed = !ok;
+    entry.error = error;
     render();
 }
 
 export function startWorkers() {
-    detection.pool = controllers.pool = new DetectorPool({ log, onReady: (ok) => settled(detection, ok) });
-    calibration.pool = controllers.calib = new CalibWorker({ log, onBusyChange: render, onReady: (ok) => settled(calibration, ok) });
+    detection.pool = controllers.pool = new DetectorPool({ log, onReady: (ok, e) => settled(detection, ok, e) });
+    calibration.pool = controllers.calib = new CalibWorker({ log, onBusyChange: render, onReady: (ok, e) => settled(calibration, ok, e) });
     for (const entry of entries) {
         $(entry.id).addEventListener('change', () => {
             if (entry.update || entry.locked || entry.pool.pending.size) return;
