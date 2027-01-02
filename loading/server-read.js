@@ -12,12 +12,15 @@ import { START_QUIET_MS, workerSpoke, unlessQuiet } from './worker-start.js';
 /**
  * fetch() and read the whole answer, whatever its status.
  * @param {string} url
- * @param {RequestInit} [options]
+ * @param {RequestInit} [options] its `signal` ends the read at once, with the signal's reason as the error
  * @returns {Promise<{response: Response, body: Blob}>} rejects with `quiet: true` when the server
  *   stopped answering, with the same message for every file, so that the views can be named together
  */
 export async function readFromServer(url, options = {}) {
     const stop = new AbortController();
+    const cancel = () => stop.abort(options.signal.reason);
+    if (options.signal?.aborted) cancel();
+    options.signal?.addEventListener('abort', cancel);
     const read = async () => {
         const response = await fetch(url, { ...options, signal: stop.signal });
         workerSpoke();
@@ -30,5 +33,5 @@ export async function readFromServer(url, options = {}) {
         if (!e.quiet) throw e;
         stop.abort();   // the connection is free for the next try
         throw Object.assign(new Error(`the server sent nothing for ${START_QUIET_MS / 1000} s`), { quiet: true });
-    }
+    } finally { options.signal?.removeEventListener('abort', cancel); }
 }

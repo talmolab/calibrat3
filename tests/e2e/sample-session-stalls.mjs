@@ -12,6 +12,10 @@
  *      detection says why it has no images of it; once it answers, the next step shows it and
  *      detection works
  *   6. a video held during playback: playback stops and says why; then it plays again
+ *   7. Cancel of a batch detection while a video is held, while a seek before it waits for that
+ *      video, and while a folder's file (on a network drive) does not come: at once, and the next
+ *      batch detection works. And Cancel while Auto still looks for the board in a video that does
+ *      not come: nothing of that run is kept
  *
  * The page's clock is Playwright's (the minutes are not waited out), the connections are real ones
  * that stall, through the proxy of session-helpers.mjs.
@@ -155,6 +159,80 @@ try {
             r.check(t.playing && t.frame > s.frame + 3 && t.blank.length === 0, '6. then it plays on', t);
         }
         await end(page, 6);
+    });
+
+    await r.scenario('7. Cancel during a stall', async () => {
+        const page = await open();
+        await opens(page);
+        /** The app forgets what it has of top.mp4, as of a video too long to keep. */
+        const forgetTop = () => page.evaluate(() => { const d = window.__calibrat3.state.views[3].decoder; d._gopBuf = null; d._stream = null; for (const b of d.cache.values()) b.close(); d.cache.clear(); });
+        const batch = () => page.evaluate(() => ({ running: window.__calibrat3.state.detectionRunning, progress: document.getElementById('detectionProgress').textContent.replace(/\s+/g, ' ').trim(), usable: !document.getElementById('runDetectionBtn').disabled, status: document.getElementById('stage2Status').textContent }));
+        /** A batch detection that gets nowhere with top.mp4, cancelled after 10 s; then, the video there again, one that works. */
+        const cancelled = async (what, answer) => {
+            await page.click('#runDetectionBtn');
+            await pass(page, 10);
+            let s = await batch();
+            r.check(s.running, `7. ${what}: after 10 s batch detection is still running`, s);
+            await page.click('#cancelDetectionBtn');
+            await real(1000);   // none of it on the page's clock but what passes by itself
+            s = await batch();
+            r.check(!s.running && s.usable && /Cancelled/.test(s.progress), `7. ${what}: Cancel ends it at once`, s);
+            await answer();
+            if (s.running) return false;
+            await page.click('#runDetectionBtn');
+            await page.waitForFunction(() => !window.__calibrat3.state.detectionRunning && /^21 frames good in all views/.test(document.getElementById('stage2Status').textContent), null, { timeout: 30000 }).catch(() => {});
+            s = await batch();
+            r.check(/^21 frames good in all views \(21 sampled\)$/.test(s.status), `7. ${what}: the next batch detection reads every image`, s);
+            return true;
+        };
+        await forgetTop();
+        proxy.hold('top.mp4');
+        if (!await cancelled('the video held', () => proxy.forget('top.mp4'))) return end(page, 7);
+
+        await forgetTop();
+        proxy.hold('top.mp4');
+        await page.click('#nextFrameBtn');
+        if (!await cancelled('a seek waiting for the video', async () => { proxy.free('top.mp4'); await real(500); })) return end(page, 7);
+
+        await forgetTop();
+        await page.evaluate(async () => {
+            const d = window.__calibrat3.state.views[3].decoder, url = d.url;
+            const file = await (await fetch(url)).blob();
+            d.url = null;
+            d.file = { slice: () => ({ arrayBuffer: () => new Promise(() => {}) }) };
+            window.__driveBack = () => { d.file = file; };
+        });
+        if (!await cancelled('a file on a drive that does not answer', () => page.evaluate(() => window.__driveBack()))) return end(page, 7);
+
+        await forgetTop();
+        await page.evaluate(() => {
+            const d = window.__calibrat3.state.views[3].decoder, file = d.file, late = [];
+            d.file = { slice: (a, b) => ({ arrayBuffer: () => new Promise((resolve) => late.push(() => resolve(file.slice(a, b).arrayBuffer()))) }) };
+            window.__driveBack = () => { d.file = file; for (const answer of late) answer(); };
+        });
+        const before = (await batch()).status;
+        await page.selectOption('#boardPreset', 'auto');
+        await page.click('#runDetectionBtn');
+        await pass(page, 10);
+        const controls = () => page.evaluate(() => ({ cancel: document.getElementById('cancelDetectionBtn').style.display !== 'none', locked: document.getElementById('detectionWorkers').disabled, preset: document.getElementById('boardPreset').value, status: document.getElementById('stage2Status').textContent }));
+        let c = await controls();
+        r.check(c.cancel && c.locked, '7. Auto waiting for a video: Cancel is there', c);
+        if (!c.cancel) return end(page, 7);
+        await page.click('#cancelDetectionBtn');
+        await real(500);
+        c = await controls();
+        r.check(!c.cancel && !c.locked && c.preset === 'auto' && c.status === before, '7. Auto waiting for a video: Cancel ends it at once, and the last results stay', c);
+        await page.evaluate(() => window.__driveBack());   // what it waited for comes after all
+        await pass(page, 2);
+        c = { ...await controls(), banner: await banner(page) };
+        r.check(!c.cancel && c.preset === 'auto' && c.status === before && c.banner === null, '7. Auto waiting for a video: what comes after the Cancel changes nothing', c);
+        await page.selectOption('#boardPreset', 'custom');
+        await page.click('#runDetectionBtn');
+        await page.waitForFunction(() => window.__calibrat3.state.detectionRunning, null, { timeout: 30000, polling: 20 }).catch(() => {});
+        await page.waitForFunction(() => !window.__calibrat3.state.detectionRunning, null, { timeout: 30000 }).catch(() => {});
+        const s = await batch();
+        r.check(/^21 frames good in all views \(21 sampled\)$/.test(s.status), '7. Auto waiting for a video: the next batch detection reads every image', s);
+        await end(page, 7);
     });
 } finally {
     await browser.close();

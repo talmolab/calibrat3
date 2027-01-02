@@ -169,4 +169,15 @@ test('a saved file goes on after an earlier open that failed', async () => {
     assert.equal(f.result, 'loaded');
 });
 
+test('work the user cancelled: its late answers go nowhere, and other work goes on', () => {
+    const claims = new SessionClaims(), why = [];
+    const detection = claims.work((w) => why.push(w)), calibration = claims.work(() => why.push('calibration lost'));
+    detection.drop('it was cancelled');
+    detection.drop('twice');
+    assert.throws(() => detection.check(), 'the cancelled work');
+    calibration.check();
+    assert.deepEqual(why, ['it was cancelled'], 'what each was told');
+    detection.end();
+});
+
 await run('session-claims');

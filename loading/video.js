@@ -154,15 +154,16 @@ export class OnDemandVideoDecoder {
 
     // -------------------------------------------------------------- byte I/O
 
-    async readBytes(offset, size) {
+    /** `signal`: ends the wait at once, with its reason as the error. */
+    async readBytes(offset, size, signal) {
         const end = Math.min(offset + size, this.fileSize);
         this.stats.bytesRead += end - offset;
         if (this.url) {
-            const { response, body } = await readFromServer(this.url, { headers: { Range: `bytes=${offset}-${end - 1}` } });
+            const { response, body } = await readFromServer(this.url, { headers: { Range: `bytes=${offset}-${end - 1}` }, signal });
             if (!response.ok) throw new Error(`Range request failed: HTTP ${response.status}`);
             return await body.arrayBuffer();
         }
-        return await this.file.slice(offset, end).arrayBuffer();
+        return await unlessAborted(this.file.slice(offset, end).arrayBuffer(), signal);   // a network drive can stall too
     }
 
     /**
@@ -171,7 +172,7 @@ export class OnDemandVideoDecoder {
      * instead of one per step — File.slice() round-trips cost tens of ms each when
      * 18 views step together).
      */
-    async readSampleRange(start, end) {
+    async readSampleRange(start, end, signal) {
         const g = this._gopIndexOfDecode(start);
         const [gs, ge] = this._gopRange(g);
         if (end <= ge) {
@@ -181,7 +182,7 @@ export class OnDemandVideoDecoder {
             for (let i = gs; i <= ge; i++) spanEnd = Math.max(spanEnd, this.samples[i].offset + this.samples[i].size);
             if (spanEnd - spanStart <= GOP_CACHE_MAX_BYTES) {
                 if (!this._gopBuf || this._gopBuf.gop !== g) {
-                    this._gopBuf = { gop: g, base: spanStart, bytes: new Uint8Array(await this.readBytes(spanStart, spanEnd - spanStart)) };
+                    this._gopBuf = { gop: g, base: spanStart, bytes: new Uint8Array(await this.readBytes(spanStart, spanEnd - spanStart, signal)) };
                 }
                 const out = new Array(end - start + 1);
                 for (let i = start; i <= end; i++) {
@@ -192,10 +193,10 @@ export class OnDemandVideoDecoder {
                 return out;
             }
         }
-        return this._readSampleRangeDirect(start, end);
+        return this._readSampleRangeDirect(start, end, signal);
     }
 
-    async _readSampleRangeDirect(start, end) {
+    async _readSampleRangeDirect(start, end, signal) {
         const out = new Array(end - start + 1);
         let regionStart = start;
         while (regionStart <= end) {
@@ -206,7 +207,7 @@ export class OnDemandVideoDecoder {
                 if (nxt.offset === cur.offset + cur.size) { regionEnd++; bytes += nxt.size; }
                 else break;
             }
-            const buf = new Uint8Array(await this.readBytes(this.samples[regionStart].offset, bytes));
+            const buf = new Uint8Array(await this.readBytes(this.samples[regionStart].offset, bytes, signal));
             let p = 0;
             for (let i = regionStart; i <= regionEnd; i++) {
                 out[i - start] = buf.subarray(p, p + this.samples[i].size);
@@ -465,7 +466,8 @@ export class OnDemandVideoDecoder {
      * `maxPending` wanted frames are waiting to be consumed.
      *
      * @param {Iterable<number>} frames
-     * @param {{maxPending?:number, signal?:AbortSignal}} [opts]
+     * @param {{maxPending?:number, signal?:AbortSignal}} [opts] signal: stop, at once also while
+     *   a read of the video or a seek before this one is stuck
      */
     async *iterateFrames(frames, opts = {}) {
         const maxPending = opts.maxPending ?? 3;
@@ -492,9 +494,12 @@ export class OnDemandVideoDecoder {
             let release;
             const held = new Promise(r => { release = r; });
             const acquired = new Promise(r => { this._queue = this._queue.then(() => { r(); return held; }, () => { r(); return held; }); });
-            await acquired;
             try {
+                await unlessAborted(acquired, signal);
                 k = yield* this._iterateRun(gops, k, byGop, maxPending, signal);
+            } catch (e) {
+                if (signal?.aborted) return;
+                throw e;
             } finally {
                 release();
             }
@@ -538,7 +543,7 @@ export class OnDemandVideoDecoder {
                 if (!this.hasBFrames) end = Math.min(end, entry.maxDecode);
             }
             i = start;
-            data = await this.readSampleRange(start, end);
+            data = await this.readSampleRange(start, end, signal);
         };
         const nextNeedsThis = () => gops[k + 1] === g + 1 && byGop.get(g + 1).leading;
         let flushStarted = false;
@@ -596,6 +601,17 @@ export class OnDemandVideoDecoder {
         for (const b of this.cache.values()) b.close();
         this.cache.clear();
     }
+}
+
+/** `promise`, or the signal's reason as an error as soon as it is aborted. */
+function unlessAborted(promise, signal) {
+    if (!signal) return promise;
+    return new Promise((resolve, reject) => {
+        const stop = () => reject(signal.reason);
+        if (signal.aborted) stop();
+        signal.addEventListener('abort', stop, { once: true });
+        promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+    });
 }
 
 function getCodecDescription(trak) {

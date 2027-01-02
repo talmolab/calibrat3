@@ -176,7 +176,8 @@ for an open or a saved session's load, `sessionClaims.work(onLost)` for a detect
 step. A claim has `take(why)` (a request replaces the session: running work and earlier requests lose
 their claims; work replaces the results: other running work does), `lost`, `check()`
 (throws `SessionReplaced`; call it right after each `await`, before writing), `earlier()`,
-`afterEarlier()` and `end()`. Imports: none.
+`afterEarlier()`, `end()` and `drop(why)` (the user cancelled this work: lost, like one whose session was
+replaced). Imports: none.
 
 ### ui/log-panel.js
 Ring-buffer log with rAF-batched DOM flush. `initLogPanel`, `log(msg, level)`,
@@ -279,7 +280,7 @@ import-export/*, log-panel, stages, events.
 display decode that keeps the decoder open between seeks, GOP byte cache, optional
 reduced-resolution `bitmapScale`), `iterateFrames(frames, {maxPending, signal})`
 (single sequential pass, GOP-grouped, back-pressured, yields `{frame, videoFrame}`; a frame that
-can't be decoded is not yielded), both with open GOPs (`hasOpenGops`, `leading`: CLAUDE.md 1c),
+can't be decoded is not yielded; `signal` stops it at once, also in a read that is stuck), both with open GOPs (`hasOpenGops`, `leading`: CLAUDE.md 1c),
 `readSampleRange`, `close`, `stats`. `VideoController` — coalesced `seekToFrame`,
 `redraw`, playback, seekbar, keyboard, zoom/pan; a view whose video can't be read at a frame is left
 blank, stops playback and is reported (`onFrameUnread`), and the next seek tries again.
