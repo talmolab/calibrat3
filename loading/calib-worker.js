@@ -10,15 +10,16 @@
  * Protocol:
  *   -> {type, requestId, ...payload}   type in: intrinsics | extrinsics | reprojection | sba | ping
  *   <- {type:'ready'}
+ *   <- {type:'starting', step}   before that, at each step of the start (load-opencv.js)
  *   <- {type:'progress', requestId, fraction, msg}
  *   <- {type:'result', requestId, result}
  *   <- {type:'error', requestId, error, stack}
  *   <- {type:'log', level, msg}
  */
 
-/* global importScripts, cv */
+/* global importScripts, loadOpenCV, startStep, cv */
 
-importScripts('../lib/opencv/opencv.js');
+importScripts('./load-opencv.js');
 
 let CV = null;
 let M = null;      // calib modules
@@ -51,8 +52,10 @@ function whenOpenCVReady(cvObj) {
 
 (async () => {
     try {
+        await loadOpenCV();
         const { module: m } = await whenOpenCVReady(cv);
         CV = m;
+        startStep('loading the calibration modules');
         const [store, cov, intr, extr, tri, sba, geom] = await Promise.all([
             import('../calib/detection-store.js'),
             import('../calib/covisibility.js'),

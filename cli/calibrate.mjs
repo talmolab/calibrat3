@@ -361,9 +361,10 @@ async function calibrate({ a, root, cpus, ffmpeg, opts, refine, patternArg, boar
     installWebWorker();
     const workers = intArg(a.workers, 'workers', Math.max(1, Math.min(32, cpus - 1)), 1);
     const ffThreads = intArg(a['ffmpeg-threads'], 'ffmpeg-threads', Math.max(1, Math.min(4, Math.floor(cpus / nViews))), 0);
-    const pool = new DetectorPool({ size: workers, log });
+    // startQuietMs 0: the workers' files come from disk, and an overloaded node may take its time.
+    const pool = new DetectorPool({ size: workers, log, startQuietMs: 0 });
     const calibWorkers = intArg(a['calib-workers'], 'calib-workers', Math.max(1, Math.min(nViews, cpus - 1)), 1);
-    const calib = new CalibWorker({ size: calibWorkers, log });
+    const calib = new CalibWorker({ size: calibWorkers, log, startQuietMs: 0 });
     try {
         await pool.init();
         if (spec.auto) board = await autoBoard(views, frames, pool, { ffmpeg, ...spec.auto, info: spec.info });

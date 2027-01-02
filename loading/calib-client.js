@@ -10,6 +10,8 @@
  *   const res = await cw.request('intrinsics', payload, {onProgress: (f, msg) => ...});
  */
 
+import { START_QUIET_MS, workerSpoke, unlessQuiet, describeSteps } from './worker-start.js';
+
 export class CalibWorker {
     constructor(opts = {}) {
         this.log = opts.log || (() => {});
@@ -18,9 +20,11 @@ export class CalibWorker {
         this.autoSize = Math.min(4, Math.max(1, hw - 2));
         this.size = Math.max(1, opts.size ?? this.autoSize);
         this.onBusyChange = opts.onBusyChange || (() => {});
-        // Called each time a start of the workers settles (true: ready, false: failed), whoever
-        // started it: a resize or a calibration request.
+        // Called each time a start of the workers settles (true: ready, false: failed, and why),
+        // whoever started it: a resize or a calibration request.
         this.onReady = opts.onReady || (() => {});
+        // A start fails after this long without a word from a worker (worker-start.js); 0: never.
+        this.startQuietMs = opts.startQuietMs ?? START_QUIET_MS;
         this.workers = [];
         this.inFlight = [];
         this.pending = new Map();   // requestId -> {resolve, reject, onProgress, workerIdx}
@@ -32,14 +36,16 @@ export class CalibWorker {
     init() {
         if (this._ready) return this._ready;
         const t0 = performance.now();
-        const ready = Promise.all(Array.from({ length: this.size }, (_, i) => this._spawn(i))).then(() => {
+        const steps = [];
+        const readies = Promise.all(Array.from({ length: this.size }, (_, i) => this._spawn(i, steps)));
+        const ready = unlessQuiet(readies, this.startQuietMs, () => describeSteps(steps)).then(() => {
             this.log(`Calibration worker pool ready (${this.size} worker${this.size > 1 ? 's' : ''}: OpenCV + calib modules) in ${(performance.now() - t0).toFixed(0)} ms`, 'success');
         });
         this._ready = ready;
         // Runs before any caller sees the outcome: a cached rejection would fail every later
         // resize and calibration request for good. A start that a resize replaced says nothing.
         ready.then(() => { if (this._ready === ready) this.onReady(true); },
-            () => { if (this._ready === ready) { this.terminate(); this.onReady(false); } });
+            (e) => { if (this._ready === ready) { this.terminate(); this.onReady(false, e); } });
         return ready;
     }
 
@@ -56,14 +62,17 @@ export class CalibWorker {
         await this.init();
     }
 
-    _spawn(idx) {
+    /** `steps[idx]`: what the worker is waiting for until it is ready, then null. */
+    _spawn(idx, steps) {
+        steps[idx] = 'waiting for calib-worker.js';
         return new Promise((resolve, reject) => {
             const w = new Worker(this.workerUrl);
             this.workers[idx] = w;
             this.inFlight[idx] = 0;
             w.addEventListener('message', (e) => {
                 const m = e.data;
-                if (m.type === 'ready') { resolve(); return; }
+                if (m.type === 'starting') { steps[idx] = m.step; workerSpoke(); return; }
+                if (m.type === 'ready') { steps[idx] = null; workerSpoke(); resolve(); return; }
                 if (m.type === 'log') { this.log(`[calib${this.size > 1 ? ' ' + idx : ''}] ${m.msg}`, m.level || 'info'); return; }
                 const p = m.requestId ? this.pending.get(m.requestId) : null;
                 if (m.type === 'progress') { p && p.onProgress && p.onProgress(m.fraction, m.msg, m.detail); return; }

@@ -23,12 +23,13 @@
  *      turn, stopping after the first that finds `enough` markers. Used to identify a board.
  *   <- {type:'error', requestId?, error}
  *   <- {type:'ready'}   once OpenCV is initialized
+ *   <- {type:'starting', step}   before that, at each step of the start (load-opencv.js)
  *   <- {type:'log', level, msg}
  */
 
-/* global importScripts, cv, OffscreenCanvas */
+/* global importScripts, loadOpenCV, cv, OffscreenCanvas */
 
-importScripts('../lib/opencv/opencv.js');
+importScripts('./load-opencv.js');
 
 let CV = null;
 let M = null;            // { board, detection } — ESM modules (dynamic import works in classic workers)
@@ -68,6 +69,7 @@ function whenOpenCVReady(cvObj) {
 
 (async () => {
     try {
+        await loadOpenCV();
         const [{ module: m }, board, detection] = await Promise.all([whenOpenCVReady(cv), import('../calib/board.js'), import('../calib/detection-options.js')]);
         CV = m; M = { board, detection };
         ready = true;
