@@ -97,8 +97,8 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   is still opening.
 - **`board-stays-with-its-session.mjs`** — after a folder with a 30 mm board.toml, a session whose
   board.toml is missing, empty, cut off, wrong, unreadable or answered with 503 gets the form's own
-  values back, with an error banner when there is a file, naming the values one leaves out; a board
-  typed by hand stays.
+  values back, with an error banner when there is a file, naming the values one leaves out (for
+  `preset = "auto"` its size, unless `?square=` gives it); a board typed by hand stays.
   These five share `session-helpers.mjs` and start `python3 server.py` on a free port unless `BASE`
   is set.
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app

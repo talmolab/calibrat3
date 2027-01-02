@@ -59,6 +59,7 @@ try {
         ['a folder whose board.toml is cut off after board_y', (page) => pickFolder(page, disk.make('cut_off', SAMPLE_VIEWS, 'board_x = 12\nboard_y = 9\n')), 'no usable square_length, marker_length, marker_bits with dict_size', { boardX: '12', boardY: '9', boardPattern: 'new' }],
         ['a folder whose board.toml has no square_length', (page) => pickFolder(page, disk.make('no_square', SAMPLE_VIEWS, BOARD_30MM.replace(/square_length.*\n/, ''))), 'no usable square_length.', { boardX: '10', boardY: '7', markerLength: '22', boardPattern: 'new' }],
         ['a folder whose board.toml says square_length = 0', (page) => pickFolder(page, disk.make('zero_square', SAMPLE_VIEWS, BOARD_30MM.replace('30.0', '0'))), 'no usable square_length.', { boardX: '10', boardY: '7', markerLength: '22', boardPattern: 'new' }],
+        ['a folder whose board.toml says only preset = "auto"', (page) => pickFolder(page, disk.make('auto_only', SAMPLE_VIEWS, 'preset = "auto"\n')), 'no usable square_length. Auto takes the size in the board form, square 24', { boardPattern: 'new', boardPreset: 'auto' }],
         ['the sample session, its board.toml answering 503', async (page) => {
             await page.route('**/sample_session/board.toml', (route) => route.fulfill({ status: 503, body: 'busy' }));
             await page.click('#loadSampleBtn');
@@ -123,6 +124,23 @@ try {
         await opened(page, 2);
         t.check(await form(page) === STARTING && !/\(from /.test(await label(page)), 'a saved session\'s board goes with it too', `${await form(page)} ${await label(page)}`);
         await page.close();
+    });
+
+    await t.scenario('Auto and where its size comes from', async () => {
+        for (const [what, query, toml, warns] of [
+            ['a size typed for another board', '', 'preset = "auto"\n', 'square 30'],
+            ['a size in board.toml', '', 'preset = "auto"\nsquare_length = 20\n', null],
+            ['?square=20 in the page URL', '?square=20', 'preset = "auto"\n', null],
+        ]) {
+            const page = await openApp(browser, base, { query });
+            if (what.startsWith('a size typed')) await type(page, { squareLength: 30 });
+            await pickFolder(page, disk.make(`auto_${what.replace(/\W+/g, '_')}`, SAMPLE_VIEWS, toml));
+            await opened(page);
+            const shown = await banner(page), note = await label(page);
+            if (warns) t.check(!!shown && shown.includes(warns) && shown.includes('check it before you detect') && note === '(from board.toml, except square_length)', `Auto with ${what}: the app warns, naming it`, { shown, note });
+            else t.check(!shown && note === '(from board.toml)' && await square(page) === 20, `Auto with ${what}: no warning`, { shown, note, square: await square(page) });
+            await page.close();
+        }
     });
 
     await t.scenario('a board from the page URL', async () => {
