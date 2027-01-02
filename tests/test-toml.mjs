@@ -1,5 +1,5 @@
 import { test, run, assert, approx, loadText } from './harness.mjs';
-import { generateCalibrationToml, parseCalibrationToml, parseBoardToml, generateBoardToml, parseSimpleToml } from '../import-export/toml.js';
+import { generateCalibrationToml, parseCalibrationToml, parseBoardToml, generateBoardToml, parseSimpleToml, missingBoardValues } from '../import-export/toml.js';
 import { DEFAULT_BOARD } from '../calib/board.js';
 
 const cams = [
@@ -52,6 +52,19 @@ test('board.toml writer round trip + comments / strings', () => {
     assert.equal(raw.name, 'a # not comment');
     assert.equal(raw.flag, true);
     assert.deepEqual(raw.list, [1, [2, 3], 'x']);
+});
+
+test('the values a board.toml does not give are named', () => {
+    const missing = (text) => missingBoardValues(parseBoardToml(text).board).map(([, key]) => key);
+    const whole = generateBoardToml(DEFAULT_BOARD);
+    assert.deepEqual(missing(whole), [], 'what Export writes is whole:');
+    assert.deepEqual(missing(''), ['board_x', 'board_y', 'square_length', 'marker_length', 'marker_bits with dict_size']);
+    assert.deepEqual(missing(whole.split('\n').slice(0, whole.split('\n').findIndex(l => l.startsWith('square_length'))).join('\n')), ['square_length', 'marker_length', 'marker_bits with dict_size'], 'cut off:');
+    for (const bad of ['"wide"', '0', '-24']) assert.deepEqual(missing(whole.replace(/^square_length.*$/m, `square_length = ${bad}`)), ['square_length'], `square_length = ${bad}:`);
+    assert.deepEqual(missing(whole.replace(/^marker_bits.*$/m, 'marker_bits = 9')), ['marker_bits with dict_size'], 'no such dictionary:');
+    assert.deepEqual(missing('preset = "CCT300200C"\n'), [], 'a preset gives them all:');
+    assert.deepEqual(missing('preset = "auto"\n'), ['square_length'], 'Auto finds all but the size in the video:');
+    assert.deepEqual(missing('preset = "auto"\nsquare_length = 20\n'), [], 'Auto with its size:');
 });
 
 test('board.toml: anipose-style upper-case keys, metre units and legacy_pattern', () => {

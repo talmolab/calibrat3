@@ -143,7 +143,7 @@ session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`. Ev
 saved session's load goes through `asked`, which holds its claim (ui/session-claims) from the click
 until it has ended: the last session asked for is the one open, and a saved session waits for the
 opens asked for before it. `useSessionBoard` fills the board form from board.toml, or reports one
-that could not be read (error banner) or is not there (log). A restored session
+that could not be read or leaves values out (error banner) or is not there (log). A restored session
 redraws every stage, the TOML preview and the export buttons from the restored state, the parts
 the file leaves out too (a file without detections clears the open session's results from the
 screen); a file without a board leaves the board form as it is.
@@ -233,7 +233,7 @@ Auto for board.toml `preset = "auto"`; a file's board goes when its session clos
 again what it was before, unless the user has changed it since; `setBoardSource`, the note beside
 "Board"), the Board preset select (Custom / Auto / the calib.io
 boards; a preset fills and locks the fields; `boardPresetChoice`), `?board=` / `?square=`
-URL parameters (`boardSetByUrl`: a URL board wins over board.toml), Auto (`resolvePreset`
+URL parameters (`boardSetByUrl`: a URL board wins over board.toml; `squareSetByUrl`), Auto (`resolvePreset`
 before the pattern probe: `pool.markers` on the current frame then up to 11 more, through
 calib/board-identify's `AUTO_SEARCH` and `sizeAmbiguityText`, cached per session), sampling info, the Detection settings panel (`getDetectionOptions`, `setDetectionForm`), `detectCurrentFrame`,
 `runBatchDetection` (sequential decode → pool, in-flight cap, cancel, throttled
@@ -338,7 +338,8 @@ Imports: import-export/toml.
 `calibrationTomlFromResults({viewNames, intrinsics, extrinsics, referenceView, board,
 sessionName, sampledFrames, refinedBySba, reproj})` (the Export stage's TOML, shared with
 the command line), `generateCalibrationToml(cameras, meta)`, `parseCalibrationToml`, `generateBoardToml`,
-`parseBoardToml`, `parseSimpleToml`, `parseTomlTables`. board.toml's `preset` key: a preset
+`parseBoardToml`, `missingBoardValues(board)` (which of the five `BOARD_VALUES` a board.toml does not
+give, for `preset = "auto"` only its size: the app warns, the command line stops, but not for Auto), `parseSimpleToml`, `parseTomlTables`. board.toml's `preset` key: a preset
 id or SKU fills the values the file leaves out (the file's own win), `"auto"` sets
 `board.preset = 'auto'`; the writer adds `preset = "<id>"` when the board is a preset.
 Imports: calib/board, calib/board-presets.

@@ -38,7 +38,7 @@ import { distortionFlags, intrinsicsSamples } from '../calib/intrinsics.js';
 import { boardMotionScores, framesAboveMotion, motionSummary } from '../calib/motion.js';
 import { refineCalibration, sbaResultRecord, reevaluatePerFrame, DEFAULT_REFINE_OPTIONS, fmtMs } from '../calib/refine.js';
 import { cameraCenter, rodriguesToMatrix } from '../calib/geometry.js';
-import { calibrationTomlFromResults } from '../import-export/toml.js';
+import { calibrationTomlFromResults, BOARD_VALUES, missingBoardValues } from '../import-export/toml.js';
 import { serializeSession } from '../import-export/session-save.js';
 
 const HELP = `calibrat3 command line — multi-camera ChArUco calibration without a browser.
@@ -602,13 +602,6 @@ function boardRequest(a) {
     return { flag: key, preset, auto, square };
 }
 
-/** The five values that make a board: [name, its flag, what board.toml calls it]. */
-const BOARD_VALUES = [
-    ['boardX', 'board-x', 'board_x'], ['boardY', 'board-y', 'board_y'],
-    ['squareLength', 'square', 'square_length'], ['markerLength', 'marker', 'marker_length'],
-    ['dictName', 'dict', 'marker_bits with dict_size'],
-];
-
 /**
  * Which board to detect, and how it was chosen (the report's `board`). --board replaces
  * board.toml. Otherwise board.toml as the app reads it: `preset = "auto"` (square_length, or
@@ -667,19 +660,19 @@ function boardSpec(a, req, session, patternArg, root) {
         // A board.toml that does not parse (an unknown preset name, say) is not "no board.toml".
         const broken = session.notes.find(n => /^Failed to parse .*board\.toml/i.test(n));
         if (broken) throw new UsageError(`${broken}: fix it, or name the board with --board <preset|auto>`);
-        const missing = BOARD_VALUES.filter(([, flag]) => a[flag] === undefined);
+        const missing = BOARD_VALUES.filter(([, , flag]) => a[flag] === undefined);
         if (missing.length) {
             throw new UsageError((session.boardPath ? `${session.boardPath} in ${root} has no board values in it: write them (as the app's Export does), `
                 : `no board.toml in ${root}: put one next to the videos (as the app's Export writes it), `) +
-                `name a calib.io board with --board <preset|auto>, or describe the board with ${missing.map(([, flag]) => `--${flag}`).join(', ')}`);
+                `name a calib.io board with --board <preset|auto>, or describe the board with ${missing.map(([, , flag]) => `--${flag}`).join(', ')}`);
         }
         info.source = 'board-flags';
         log(`${session.boardPath ? `No board values in ${session.boardPath}` : 'No board.toml'}; board from the command line`);
     } else {
-        const missing = BOARD_VALUES.filter(([name, flag]) => a[flag] === undefined && (fromToml[name] === undefined || Number.isNaN(fromToml[name])));
+        const missing = missingBoardValues(fromToml).filter(([, , flag]) => a[flag] === undefined);
         if (missing.length) {
-            throw new UsageError(`${session.boardPath} in ${root} gives no usable ${missing.map(([, , key]) => key).join(', ')}: complete it, ` +
-                `or give ${missing.map(([, flag]) => `--${flag}`).join(', ')}`);
+            throw new UsageError(`${session.boardPath} in ${root} gives no usable ${missing.map(([, key]) => key).join(', ')}: complete it, ` +
+                `or give ${missing.map(([, , flag]) => `--${flag}`).join(', ')}`);
         }
         Object.assign(info, { source: 'board.toml', boardTomlUsed: true });
         log(`Board from ${session.boardPath}${fromToml.preset ? ` (preset = "${fromToml.preset}")` : ''}`);
