@@ -28,7 +28,7 @@ export class CalibWorker {
         this.startQuietMs = opts.startQuietMs ?? START_QUIET_MS;
         this.workers = [];
         this.inFlight = [];
-        this.pending = new Map();   // requestId -> {resolve, reject, onProgress, workerIdx, step?, loaded?}
+        this.pending = new Map();   // requestId -> {resolve, reject, onProgress, workerIdx, step?, loaded?} (step: what its solver load waits for)
         this.nextId = 1;
         this._ready = null;
     }
@@ -77,7 +77,7 @@ export class CalibWorker {
                 if (m.type === 'log') { this.log(`[calib${this.size > 1 ? ' ' + idx : ''}] ${m.msg}`, m.level || 'info'); return; }
                 const p = m.requestId ? this.pending.get(m.requestId) : null;
                 if (m.type === 'loading') { if (p) this._loading(m.requestId, p, m.step); return; }
-                if (m.type === 'loaded') { p?.loaded?.(); return; }
+                if (m.type === 'loaded') { if (p) { p.step = null; p.loaded?.(); } return; }
                 if (m.type === 'progress') { p && p.onProgress && p.onProgress(m.fraction, m.msg, m.detail); return; }
                 if (m.type === 'result') { if (p) { this._finish(m.requestId, p); p.resolve(m.result); } return; }
                 if (m.type === 'error') {
@@ -104,7 +104,9 @@ export class CalibWorker {
         workerSpoke();
         if (p.loaded) return;
         const loaded = new Promise((resolve) => { p.loaded = resolve; });
-        unlessQuiet(loaded, this.startQuietMs, () => p.step).catch((e) => {
+        // Another request (intrinsics beside a bundle adjustment) keeps the worker's thread, and the load's news waits.
+        const busy = () => [...this.pending.values()].some(q => q.workerIdx === p.workerIdx && !q.step);
+        unlessQuiet(loaded, this.startQuietMs, () => p.step, busy).catch((e) => {
             if (this.pending.get(requestId) !== p) return;
             this.workers[p.workerIdx].postMessage({ type: 'giveUp', requestId });
             this._finish(requestId, p);

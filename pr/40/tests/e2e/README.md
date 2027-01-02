@@ -8,6 +8,10 @@ WASM bundle adjuster, and the UI wiring.
 The app has **no build step**; this directory is a self-contained harness with its
 own `package.json`. `node_modules/` here is git-ignored.
 
+A test that sets a worker count to make the workers restart says how many CPUs the page sees
+(`navigator.hardwareConcurrency`), and checks that they did restart: the app starts with a count
+that depends on the CPUs, and setting the one it already has restarts nothing.
+
 ## Setup (once)
 
 ```bash
