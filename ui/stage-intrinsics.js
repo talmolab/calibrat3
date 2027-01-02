@@ -6,7 +6,7 @@
 
 import { state, controllers, cameraColor } from './app-state.js';
 import { log, fmtMs } from './log-panel.js';
-import { $, el, intInput, setStageStatus, expandStage, setEnabled, showError, Progress, errorColor } from './stages.js';
+import { $, el, intInput, setStageStatus, expandStage, setEnabled, showError, Progress, claimStep, errorColor } from './stages.js';
 import { FrameStrip, errorColormap } from './frame-strip.js';
 import { SwarmPlot } from './plots.js';
 import { FrameGallery } from './gallery.js';
@@ -44,7 +44,7 @@ export function setupIntrinsicsStage() {
     on('frame', ({ frame }) => { strip.setCurrent(frame); gallery.setCurrent(frame); galleryBest.setCurrent(frame); });
     on('exclusions-changed', ({ kind }) => { if (kind === 'intrinsics') refreshExclusionViews(); });
     on('detections-changed', () => { $('intrinsicsResults').style.display = 'none'; setStageStatus('stage3', 'Ready'); });
-    on('session-loaded', () => { $('intrinsicsResults').style.display = 'none'; setStageStatus('stage3', 'Waiting for detections'); setEnabled('computeIntrinsicsBtn', false); });
+    on('session-closed', () => { $('intrinsicsResults').style.display = 'none'; setStageStatus('stage3', 'Waiting for detections'); setEnabled('computeIntrinsicsBtn', false); });
 }
 
 function setActive() { if (state.activeExclusion !== 'intrinsics') { state.activeExclusion = 'intrinsics'; emit('active-exclusion', { kind: 'intrinsics' }); } }
@@ -94,6 +94,7 @@ export async function computeIntrinsics() {
     setEnabled('computeExtrinsicsBtn', false);
     setStageStatus('stage3', 'Computing…', 'active');
     progress.show('starting');
+    const claim = claimStep('Compute intrinsics', progress);
     const t0 = performance.now();
     log(`Intrinsics: minCorners=${minCorners}, maxFrames/camera=${maxFrames || 'all'}, excluded=${state.exclusions.intrinsics.size}, distortion model=${$('distModel').value}`);
     const results = new Array(nViews).fill(null);
@@ -102,7 +103,7 @@ export async function computeIntrinsics() {
         // One request per camera, dispatched across the calibration worker pool in parallel.
         const fractions = new Array(nViews).fill(0);
         const msgs = new Array(nViews).fill('queued');
-        const report = () => progress.set(fractions.reduce((a, b) => a + b, 0) / nViews,
+        const report = () => !claim.lost && progress.set(fractions.reduce((a, b) => a + b, 0) / nViews,
             state.views.map((v, i) => `${v.name} ${Math.round(fractions[i] * 100)}%`).join(' · '));
         await Promise.all(state.views.map(async (view, v) => {
             const samples = intrinsicsSamples(store, v);
@@ -115,7 +116,9 @@ export async function computeIntrinsics() {
                     samples, imageSize, board: state.board,
                     opts: { minCorners, maxFrames, exclusions: Array.from(state.exclusions.intrinsics), flags },
                 }, { onProgress: (f, msg) => { fractions[v] = f; msgs[v] = msg || ''; report(); } });
+                claim.check();
             } catch (e) {
+                if (claim.lost) return;
                 log(`${view.name}: intrinsics failed: ${e.message}`, 'error');
                 fractions[v] = 1; report();
                 return;
@@ -131,13 +134,17 @@ export async function computeIntrinsics() {
                 `k1=${res.k1.toFixed(4)} k2=${res.k2.toFixed(4)} p1=${res.p1.toFixed(5)} p2=${res.p2.toFixed(5)} k3=${res.k3.toFixed(4)} | ` +
                 `calibrateCamera ${fmtMs(res.timings.calibrateMs)}, eval ${fmtMs(res.timings.reprojectMs)}`, res.rmsError < 1 ? 'success' : 'warn');
         }));
+        claim.check();
     } catch (e) {
+        if (claim.lost) return;   // another session is open: nothing here is about it
         progress.fail(e.message);
         setStageStatus('stage3', 'Failed', 'error');
         showError(`Intrinsics failed: ${e.message}`);
         log(`Intrinsics failed: ${e.stack || e.message}`, 'error');
         setEnabled('computeIntrinsicsBtn', true);
         return;
+    } finally {
+        claim.end();
     }
     state.intrinsics = results;
     state.sbaResult = null;

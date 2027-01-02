@@ -3,6 +3,9 @@
  * error banner. Small DOM helpers shared by every stage module.
  */
 
+import { log } from './log-panel.js';
+import { sessionClaims } from './session-claims.js';
+
 export function toggleStage(stageId, force) {
     const el = document.getElementById(stageId);
     if (!el) return;
@@ -86,7 +89,26 @@ export class Progress {
         this.el.classList.add('failed');
         setTimeout(() => { this.el.classList.remove('active', 'failed'); }, 2500);
     }
+    /** Take the bar away at once: its work no longer belongs to what is on screen. */
+    cancel() {
+        if (!this.el) return;
+        this._pending = null;
+        clearTimeout(this._hideTimer);
+        this.el.classList.remove('active', 'failed');
+    }
     elapsed() { return performance.now() - this.startedAt; }
+}
+
+/**
+ * A calibration step's claim on the open session (ui/session-claims.js). When another session
+ * replaces that one, the step's progress bar goes and the log says its result is dropped; the
+ * step itself stops at its next `claim.check()` and must then leave `state` and the screen alone.
+ */
+export function claimStep(name, progress) {
+    return sessionClaims.work(() => {
+        progress.cancel();
+        log(`${name} was still running when another session was opened or loaded: its result is dropped`, 'warn');
+    });
 }
 
 // ---- error banner ----------------------------------------------------------

@@ -254,7 +254,8 @@ export class OnDemandVideoDecoder {
     // ------------------------------------------------------ interactive path
 
     /**
-     * Get frame `frameIdx` as an ImageBitmap (cached). Returns null if out of range.
+     * Get frame `frameIdx` as an ImageBitmap (cached). Returns null if out of range, or when the
+     * decoder is closed meanwhile (another session was opened).
      * @returns {Promise<{bitmap: ImageBitmap, fromCache: boolean}|null>}
      */
     async getFrame(frameIdx) {
@@ -263,9 +264,11 @@ export class OnDemandVideoDecoder {
         const hit = this._cacheGet(frameIdx);
         if (hit) return { bitmap: hit, fromCache: true };
         return this._run(async () => {
+            if (this._closed) return null;
             const again = this._cacheGet(frameIdx);
             if (again) return { bitmap: again, fromCache: true };
-            await this._decodeForDisplay(frameIdx);
+            try { await this._decodeForDisplay(frameIdx); }
+            catch (e) { if (this._closed) return null; throw e; }
             const bmp = this._cacheGet(frameIdx);
             return bmp ? { bitmap: bmp, fromCache: false } : null;
         });
@@ -570,7 +573,15 @@ export class VideoController {
         return this._seekChain;
     }
 
+    /** The session was closed: forget the seek in progress. Its frames are not drawn, and the next session's seeks don't wait for it. */
+    abandonSeek() {
+        this._seekSeq++;
+        this._seeking = false;
+        this._pendingSeek = null;
+    }
+
     async _drain() {
+        const seq = ++this._seekSeq;
         this._seeking = true;
         try {
             while (this._pendingSeek !== null) {
@@ -578,6 +589,7 @@ export class VideoController {
                 this._pendingSeek = null;
                 const t0 = performance.now();
                 const results = await Promise.all(this.state.views.map(v => v.decoder.getFrame(target)));
+                if (this._seekSeq !== seq) return;   // abandoned: another session was opened
                 // If a newer seek arrived, skip rendering this one.
                 if (this._pendingSeek !== null && this._pendingSeek !== target) continue;
                 for (let i = 0; i < this.state.views.length; i++) {
@@ -596,7 +608,7 @@ export class VideoController {
                 this.callbacks.onFrameRendered && this.callbacks.onFrameRendered(target, performance.now() - t0);
             }
         } finally {
-            this._seeking = false;
+            if (this._seekSeq === seq) this._seeking = false;
         }
     }
 

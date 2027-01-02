@@ -6,7 +6,7 @@
 
 import { state, controllers, cameraColor } from './app-state.js';
 import { log, fmtMs } from './log-panel.js';
-import { $, el, intInput, numInput, setStageStatus, expandStage, setEnabled, showError, Progress, errorColor } from './stages.js';
+import { $, el, intInput, numInput, setStageStatus, expandStage, setEnabled, showError, Progress, claimStep, errorColor } from './stages.js';
 import { FrameStrip, errorColormap } from './frame-strip.js';
 import { SwarmPlot, ErrorHistogram, histogramAxisMax, drawLineChart } from './plots.js';
 import { FrameGallery } from './gallery.js';
@@ -38,7 +38,7 @@ export function setupExtrinsicsStage() {
     on('exclusions-changed', ({ kind }) => { if (kind === 'extrinsics') refreshExclusionViews(); });
     on('intrinsics-changed', () => { hideResults(); });
     on('detections-changed', () => { hideResults(); setEnabled('computeExtrinsicsBtn', false); });
-    on('session-loaded', () => { hideResults(); setEnabled('computeExtrinsicsBtn', false); setStageStatus('stage4', 'Waiting for intrinsics'); });
+    on('session-closed', () => { hideResults(); setEnabled('computeExtrinsicsBtn', false); setStageStatus('stage4', 'Waiting for intrinsics'); });
 }
 
 /** Strip + swarm plot + histogram + gallery bound to one reprojection result. */
@@ -163,13 +163,15 @@ export async function computeExtrinsics() {
     setEnabled('runSbaBtn', false);
     setStageStatus('stage4', 'Computing…', 'active');
     progress.show('building covisibility graph');
+    const claim = claimStep('Compute extrinsics', progress);
     const t0 = performance.now();
     log(`Extrinsics: reference=${state.views[refIdx].name}, minCovisible=${minCovisible}, maxFrames/pair=${maxFramesPerPair || 'all'}, excluded=${state.exclusions.extrinsics.size}`);
     try {
         const res = await cw.request('extrinsics', {
             store: store.toPlain(), intrinsics: intrinsicsPayload(), board: state.board, refIdx,
             minCovisible, minCorners, excluded: Array.from(fitExclusions()), maxFramesPerPair,
-        }, { onProgress: (f, msg) => progress.set(f * 0.5, msg) });
+        }, { onProgress: (f, msg) => !claim.lost && progress.set(f * 0.5, msg) });
+        claim.check();
 
         state.extrinsics = res.extrinsics;
         state.extrinsicsMeta = { pairCounts: res.pairCounts, chain: res.chain, relativePoses: new Map(res.relativePoses), refIdx };
@@ -188,7 +190,8 @@ export async function computeExtrinsics() {
         log(`Initial extrinsics in ${fmtMs(res.timings.totalMs)} (graph ${fmtMs(res.timings.graphMs)})`, 'success');
         renderPoseTables();
 
-        await computeReprojection((f, msg) => progress.set(0.5 + 0.5 * f, msg));
+        await computeReprojection(claim, (f, msg) => progress.set(0.5 + 0.5 * f, msg));
+        claim.check();
         state.reprojInitialSummary = state.reproj.summary;   // kept for the before/after table
         state.reprojInitial = state.reproj;                   // kept for the initial plots
         $('refinedResults').style.display = 'none';
@@ -205,12 +208,14 @@ export async function computeExtrinsics() {
         expandStage('stage5');
         setStageStatus('stage5', 'Ready');
     } catch (e) {
+        if (claim.lost) return;   // another session is open: nothing here is about it
         progress.fail(e.message);
         setStageStatus('stage4', 'Failed', 'error');
         showError(`Extrinsics failed: ${e.message}`);
         log(`Extrinsics failed: ${e.stack || e.message}`, 'error');
     } finally {
-        setEnabled('computeExtrinsicsBtn', true);
+        if (!claim.lost) setEnabled('computeExtrinsicsBtn', true);
+        claim.end();
     }
 }
 
@@ -224,10 +229,11 @@ async function requestReprojection(intr, extr, onProgress) {
     }, { onProgress });
 }
 
-/** Triangulate + reproject with the current intrinsics/extrinsics; updates strip/plot/gallery. */
-async function computeReprojection(onProgress) {
+/** Triangulate + reproject with the current intrinsics/extrinsics, for the step that holds `claim`; updates strip/plot/gallery. */
+async function computeReprojection(claim, onProgress) {
     const t0 = performance.now();
-    const res = await requestReprojection(state.intrinsics, state.extrinsics, onProgress);
+    const res = await requestReprojection(state.intrinsics, state.extrinsics, (f, msg) => !claim.lost && onProgress(f, msg));
+    claim.check();
     state.reproj = res;
     state.reprojByFrame = indexReprojectionByFrame(res);
     const s = res.summary;
@@ -265,6 +271,9 @@ export async function runSba() {
     setEnabled('runSbaBtn', false);
     setEnabled('computeExtrinsicsBtn', false);
     sbaProgress.show('preparing');
+    const claim = claimStep('Bundle adjustment', sbaProgress);
+    // A worker request of this run. Once another session is open it throws, so the remaining rounds are not run.
+    const request = async (promise) => { const res = await promise; claim.check(); return res; };
     const t0 = performance.now();
     try {
         if (!preSba) preSba = { intrinsics: state.intrinsics.slice(), extrinsics: state.extrinsics.slice() };
@@ -277,11 +286,12 @@ export async function runSba() {
             imageSizes: state.views.map(v => ({ width: v.info.width, height: v.info.height })),
             viewNames: state.views.map(v => v.name), board: state.board, referenceView: refIdx,
             excludedFrames: fitExclusions(), options,
-            reproject: (intr, extr) => requestReprojection(intr, extr),
-            solve: (input, config, chunkIters, onProgress) => controllers.calib.request('sba', { input, config, chunkIters }, { onProgress }),
-            log, progress: (f, msg) => sbaProgress.set(f, msg),
-            onLiveCost: (history, round) => drawLineChart($('sbaChart'), history, { label: `round ${round} cost, live (log)` }),
+            reproject: (intr, extr) => request(requestReprojection(intr, extr)),
+            solve: (input, config, chunkIters, onProgress) => request(controllers.calib.request('sba', { input, config, chunkIters }, { onProgress })),
+            log, progress: (f, msg) => !claim.lost && sbaProgress.set(f, msg),
+            onLiveCost: (history, round) => !claim.lost && drawLineChart($('sbaChart'), history, { label: `round ${round} cost, live (log)` }),
         });
+        claim.check();
         const { best, attempts, s0, schedule } = refined;
         const median = (r) => r.reproj.summary.overall.median;
         if (!refined.improved) {
@@ -299,18 +309,24 @@ export async function runSba() {
             emit('extrinsics-changed', {});
             return;
         }
-        state.extrinsics = best.extr;
-        state.reproj = best.reproj;
         // Per-frame intrinsic poses were solved under the pre-SBA K / dist; re-solve them so the
-        // stage-3 plots and the red-X overlay match the refined intrinsics.
+        // stage-3 plots and the red-X overlay match the refined intrinsics. This is the last wait:
+        // everything the refinement writes to `state` is written after it, in one go.
+        let intrinsics = best.intr;
         if (best.config.optimize_intrinsics) {
             sbaProgress.set(0.97, 're-evaluating per-frame intrinsic errors');
-            try { state.intrinsics = await reevaluateIntrinsics(best.intr); }
-            catch (e) { log(`per-frame intrinsic re-evaluation failed: ${e.message}`, 'warn'); state.intrinsics = best.intr; }
+            try { intrinsics = await reevaluateIntrinsics(best.intr); }
+            catch (e) { if (!claim.lost) log(`per-frame intrinsic re-evaluation failed: ${e.message}`, 'warn'); }
+            claim.check();
+        }
+        state.extrinsics = best.extr;
+        state.reproj = best.reproj;
+        state.intrinsics = intrinsics;
+        if (best.config.optimize_intrinsics) {
             renderIntrinsicsResults();
             const rms = (arr) => arr.map((r, i) => r ? `${state.views[i].name} ${(preSba.intrinsics[i] ? preSba.intrinsics[i].rmsError : NaN).toFixed(3)}→${r.rmsError.toFixed(3)}` : null).filter(Boolean).join(', ');
             log(`Per-frame intrinsic RMS re-evaluated with the refined intrinsics (px): ${rms(state.intrinsics)}`, 'debug');
-        } else state.intrinsics = best.intr;
+        }
         state.reprojByFrame = indexReprojectionByFrame(best.reproj);
         const nPts = best.input.points.length, kept = best.lastInput.points.length;
         const lr = best.lastResult;
@@ -331,12 +347,16 @@ export async function runSba() {
         setStageStatus('stage4', `refined · mean ${s.overall.mean.toFixed(2)} px (median ${s.overall.median.toFixed(2)})`, s.overall.median < 1 ? 'complete' : 'warn');
         emit('extrinsics-changed', {});
     } catch (e) {
+        if (claim.lost) return;   // another session is open: nothing here is about it
         sbaProgress.fail(e.message);
         showError(`Bundle adjustment failed: ${e.message}`);
         log(`SBA failed: ${e.stack || e.message}`, 'error');
     } finally {
-        setEnabled('runSbaBtn', true);
-        setEnabled('computeExtrinsicsBtn', true);
+        if (!claim.lost) {
+            setEnabled('runSbaBtn', true);
+            setEnabled('computeExtrinsicsBtn', true);
+        }
+        claim.end();
     }
 }
 
@@ -352,8 +372,10 @@ export async function revertSba() {
     log('Reverted to the initial (pre-SBA) calibration');
     $('refinedResults').style.display = 'none';
     progress.show('recomputing reprojection');
+    const claim = claimStep('Revert', progress);
     try {
-        await computeReprojection((f, msg) => progress.set(f, msg));
+        await computeReprojection(claim, (f, msg) => progress.set(f, msg));
+        claim.check();
         state.reprojInitial = state.reproj;
         state.histXMax = null;
         renderSection(initialSec, state.reproj);
@@ -361,7 +383,8 @@ export async function revertSba() {
         renderPoseTables();
         renderStatsTable();
         emit('extrinsics-changed', {});
-    } catch (e) { progress.fail(e.message); }
+    } catch (e) { if (!claim.lost) progress.fail(e.message); }
+    finally { claim.end(); }
 }
 
 // ---- render -------------------------------------------------------------------

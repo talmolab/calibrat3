@@ -1,21 +1,24 @@
 /**
  * calib/initialization.js — app startup: wires the UI modules, spins up the
  * detection worker pool and the calibration worker, and handles the three
- * ways to open a session (sample, folder, saved session file).
+ * ways to open a session (sample, folder, saved session file). Each holds a claim
+ * (ui/session-claims.js) from the click until it has ended, so whatever else is
+ * opened or running meanwhile, `state` ends up holding the last one asked for.
  */
 
 import { state, controllers } from '../ui/app-state.js';
 import { initLogPanel, log } from '../ui/log-panel.js';
 import { $, setupStageHeaders, showError, setStageStatus, expandStage, setEnabled } from '../ui/stages.js';
 import { setupVideoPanel, loadSession, registerKeyHandler } from '../ui/video-panel.js';
-import { setupDetectStage, setBoardForm, setDetectionForm, boardSetByUrl, boardPresetChoice, renderResults as renderDetections } from '../ui/stage-detect.js';
+import { setupDetectStage, setBoardForm, setBoardSource, setDetectionForm, boardSetByUrl, boardPresetChoice, renderResults as renderDetections } from '../ui/stage-detect.js';
 import { setupIntrinsicsStage, toggleIntrinsicsExclusion, stepWorst as stepWorstIntr, renderResults as renderIntrinsics } from '../ui/stage-intrinsics.js';
 import { setupExtrinsicsStage, toggleExtrinsicsExclusion, stepWorst as stepWorstExtr } from '../ui/stage-extrinsics.js';
 import { setupExportStage } from '../ui/stage-export.js';
 import { startWorkers } from '../ui/worker-controls.js';
-import { loadSampleSession, pickSessionFolder, scanFileList } from '../loading/folder-loader.js';
+import { loadSampleSession, pickSessionFolder, scanDirectoryHandle, scanFileList } from '../loading/folder-loader.js';
 import { validateSession, restoreSession } from '../import-export/session-save.js';
 import { emit } from '../ui/events.js';
+import { sessionClaims } from '../ui/session-claims.js';
 import { setupGalleryToggles } from '../ui/gallery.js';
 
 export function initApp() {
@@ -47,67 +50,110 @@ export function initApp() {
 }
 
 function setupLoaders() {
-    $('loadSampleBtn').addEventListener('click', async () => {
-        try {
-            const session = await loadSampleSession('sample_session');
-            await openSession(session);
-        } catch (e) { showError(`Sample session failed: ${e.message}`); log(e.stack || e.message, 'error'); }
-    });
+    $('loadSampleBtn').addEventListener('click', () => asked('The sample session', 'Sample session failed',
+        (claim) => openSession(claim, () => loadSampleSession('sample_session'))));
     $('loadFolderBtn').addEventListener('click', async () => {
-        try {
-            const res = await pickSessionFolder();
-            if (res === null) { log('Folder selection cancelled'); return; }
-            if (res.unsupported) { $('folderInput').click(); return; }
-            await openSession(res);
-        } catch (e) { showError(`Failed to open folder: ${e.message}`); log(e.stack || e.message, 'error'); }
+        let folder;
+        try { folder = await pickSessionFolder(); }
+        catch (e) { showError(`Failed to open folder: ${e.message}`); log(e.stack || e.message, 'error'); return; }
+        if (folder === null) { log('Folder selection cancelled'); return; }
+        if (folder.unsupported) { $('folderInput').click(); return; }
+        asked(`Folder "${folder.handle.name}"`, 'Failed to open folder', (claim) => openSession(claim, () => scanDirectoryHandle(folder.handle)));
     });
-    $('folderInput').addEventListener('change', async (e) => {
-        if (!e.target.files.length) return;
-        try { await openSession(await scanFileList(e.target.files)); }
-        catch (err) { showError(`Failed to open folder: ${err.message}`); }
+    $('folderInput').addEventListener('change', (e) => {
+        const files = Array.from(e.target.files);
         e.target.value = '';
+        if (files.length) asked('The folder', 'Failed to open folder', (claim) => openSession(claim, () => scanFileList(files)));
     });
     $('loadSessionBtn').addEventListener('click', () => $('sessionInput').click());
-    $('sessionInput').addEventListener('change', async (e) => {
+    $('sessionInput').addEventListener('change', (e) => {
         const file = e.target.files[0];
         e.target.value = '';
-        if (!file) return;
-        try { await loadSavedSession(JSON.parse(await file.text())); }
-        catch (err) { showError(`Failed to load session: ${err.message}`); log(err.stack || err.message, 'error'); }
+        if (file) asked(`Saved session "${file.name}"`, 'Failed to load session', async (claim) => loadSavedSession(claim, JSON.parse(await file.text())));
     });
 }
 
-async function openSession(session) {
+/**
+ * Run an open or a saved session's load the user asked for just now. `run(claim)` gets its claim on
+ * `state`; if something asked for later takes the state first, this one ends with a line in the log
+ * and no error banner. state.sessionLoading is its promise, until it has ended.
+ */
+function asked(what, failed, run) {
+    const claim = sessionClaims.request(() => log(`${what} is not opened: another session was asked for after it`, 'warn'));
+    const p = (async () => {
+        try { await run(claim); }
+        catch (e) {
+            if (!claim.lost) showError(`${failed}: ${e.message}`);
+            log(e.stack || e.message, claim.lost ? 'debug' : 'error');
+        } finally { claim.end(); }
+    })();
+    state.sessionLoading = p;
+    p.then(() => { if (state.sessionLoading === p) state.sessionLoading = null; });
+}
+
+/** Open the session `find` locates (a folder scan, the sample's files and its board.toml). Resolves to true once it is open, its board in the form. */
+async function openSession(claim, find) {
+    const session = await find();
+    if (claim.lost) return false;
     if (session.views.length === 0) {
         showError(`No calibration videos found (layout: ${session.layout}). Expected {root}/{view}.mp4 or {root}/{view}/calibration_images/*.mp4.`);
         return false;
     }
-    const ok = await loadSession(session);
-    if (ok && session.board && boardSetByUrl()) {
-        log(`Board: ${session.boardPath} not used, the page URL's ?board=${boardSetByUrl()} sets it`, 'warn');
-    } else if (ok && session.board) {
-        setBoardForm(session.board, session.boardPath || 'board.toml');
-        const b = state.board, choice = boardPresetChoice();
-        log(`Board from ${session.boardPath}: ${choice === 'auto' ? 'Auto (calib.io), identified when you detect; ' : (choice !== 'custom' ? `preset ${choice}, ` : '')}` +
-            `${b.boardX}x${b.boardY}, square ${b.squareLength}, marker ${b.markerLength}, ${b.dictName}`, 'success');
-    }
-    return ok;
+    if (!await loadSession(session, claim) || claim.lost) return false;
+    useSessionBoard(session);
+    return true;
 }
 
-/** Restore a saved session: requires the same videos to be open (or opens them via a folder pick). */
-async function loadSavedSession(saved) {
+/** Fill the board form from the opened session's board.toml, or say that the form's board is not from it. */
+function useSessionBoard(session) {
+    if (boardSetByUrl()) {
+        if (session.board) log(`Board: ${session.boardPath} not used, the page URL's ?board=${boardSetByUrl()} sets it`, 'warn');
+        return;
+    }
+    // An empty or cut-off board.toml parses, to no board at all: it is as good as unreadable.
+    const empty = session.board && !Object.keys(session.board).length;
+    const error = empty ? `${session.boardPath}: no board values in it` : session.boardError;
+    if (session.board && !empty) {
+        setBoardForm(session.board, session.boardPath || 'board.toml');
+        log(`Board from ${session.boardPath}: ${boardText()}`, 'success');
+    } else if (error) {
+        setBoardSource('(board.toml could not be read)');
+        const msg = `The session's board.toml could not be read (${error}). The board form holds ${boardText()}, which is not from this session: set its board before you detect.`;
+        showError(msg);
+        log(msg, 'warn');
+    } else {
+        setBoardSource('(no board.toml in this folder)');
+        log(`No board.toml in this folder. The board form holds ${boardText()}: check it before you detect`, 'warn');
+    }
+}
+
+/** The board in the form, in words. */
+function boardText() {
+    const b = state.board, choice = boardPresetChoice();
+    return `${choice === 'auto' ? 'Auto (calib.io), identified when you detect; ' : (choice !== 'custom' ? `preset ${choice}, ` : '')}` +
+        `${b.boardX}x${b.boardY}, square ${b.squareLength}, marker ${b.markerLength}, ${b.dictName}`;
+}
+
+/**
+ * Restore a saved session: requires the same videos to be open (or opens them via a folder pick).
+ * Chosen while a session is still opening (its folder being scanned included), it waits for that one.
+ */
+async function loadSavedSession(claim, saved) {
     if (saved.app !== 'calibrat3') throw new Error('not a calibrat3 session file');
-    if (state.sessionLoading) await state.sessionLoading;   // a folder load may still be finishing
+    if (claim.earlier().length) log(`Session "${saved.session?.name}" is loaded once the session that is still opening is open`);
+    await claim.afterEarlier();
+    if (claim.lost) return;
     if (state.views.length === 0) {
         log(`Session "${saved.session?.name}" needs its videos: pick the session folder`, 'warn');
-        const res = await pickSessionFolder();
-        if (!res || res.unsupported) { if (res?.unsupported) showError('Open the folder first (button above), then load the saved session.'); return; }
-        const ok = await loadSession(res);
-        if (!ok) return;
+        const folder = await pickSessionFolder();
+        if (!folder || folder.unsupported) { if (folder?.unsupported) showError('Open the folder first (button above), then load the saved session.'); return; }
+        const ok = await openSession(claim, () => scanDirectoryHandle(folder.handle));
+        if (!ok || claim.lost) return;
     }
     const { ok, problems } = validateSession(saved, state);
     if (!ok) { showError(`Session does not match the open videos: ${problems.join('; ')}`); return; }
     restoreSession(saved, state);
+    claim.take();   // only now: a file that is refused leaves a running calibration step alone
     if (saved.board != null) setBoardForm(state.board, 'saved session');   // a file without a board leaves the form as it is
     setDetectionForm(state.detectionOptions);
     $('referenceCamera').value = String(state.referenceView);

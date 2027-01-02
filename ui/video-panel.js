@@ -49,28 +49,39 @@ export function setupVideoPanel() {
     bind('ovExtrinsics', 'extrinsics');
 
     setupResizeHandle();
+    on('session-closed', () => {
+        for (const id of ['detectCurrentBtn', 'runDetectionBtn', 'exportBoardBtn']) setEnabled(id, false);
+        setStageStatus('stage2', 'Waiting for videos');
+        $('totalFrames').textContent = '0';
+        $('referenceCamera').replaceChildren();
+        updateFrameInfo(0);
+    });
     on('exclusions-changed', () => updateFrameInfo(state.currentFrame));
     on('detections-changed', () => updateFrameInfo(state.currentFrame));
     on('intrinsics-changed', () => updateFrameInfo(state.currentFrame));
 }
 
 /**
- * Open all videos of a session description (from loading/folder-loader.js).
+ * Close the open session and open all videos of a session description (from
+ * loading/folder-loader.js), for the request that holds `claim` (ui/session-claims.js). Resolves
+ * to true once they are open; to false when none could be opened, or when a request made later
+ * took over meanwhile (that one owns `state` and the screen then, so nothing here touches them).
  * @param {{views:Array<{name,source,path}>, board?:object, layout:string, rootName?:string, notes?:string[]}} session
  */
-export function loadSession(session) {
-    const p = loadSessionImpl(session);
-    state.sessionLoading = p.finally(() => { if (state.sessionLoading === p) state.sessionLoading = null; });
-    return p;
-}
-
-async function loadSessionImpl(session) {
+export async function loadSession(session, claim) {
+    if (!claim.take()) return false;
     hideError();
     const vc = controllers.video;
     if (state.isPlaying) vc.stopPlayback();
+    vc.abandonSeek();
     for (const v of state.views) { try { v.decoder.close(); } catch (_) { /* */ } }
     state.views = [];
+    state.totalFrames = 0;
+    state.currentFrame = 0;
     resetCalibrationState();
+    // At once, not when the new videos are open: that can take a while, or come to nothing, and
+    // the old session's results on screen could no longer be saved or exported.
+    emit('session-closed', {});
     state.sessionName = session.rootName || 'session';
     state.sessionLayout = session.layout;
     state.sessionDirHandle = session.dirHandle || null;
@@ -99,17 +110,20 @@ async function loadSessionImpl(session) {
         try {
             const decoder = new OnDemandVideoDecoder({ name: v.name, cacheSize: 24, lookahead: 8, log });
             const info = await decoder.init(v.source);
+            if (claim.lost) { decoder.close(); return null; }
             item.querySelector('.view-status').className = 'view-status loaded';
             item.querySelector('.view-meta').textContent = `${info.width}×${info.height} · ${info.fps.toFixed(2)} fps · ${info.totalFrames} frames · ${info.keyframes} keyframes (GOP≈${info.avgGop.toFixed(0)})${info.hasBFrames ? ' · B-frames' : ''} · ${info.codec}`;
             log(`${v.name}: ${info.width}x${info.height}, ${info.totalFrames} frames @ ${info.fps.toFixed(2)} fps, ${info.keyframes} keyframes, codec ${info.codec}${info.hasBFrames ? ', B-frames present' : ''}`, 'success');
             return { v, decoder, info };
         } catch (err) {
+            if (claim.lost) return null;
             item.querySelector('.view-status').className = 'view-status error';
             item.querySelector('.view-meta').textContent = err.message;
             log(`Failed to open ${v.name}: ${err.message}`, 'error');
             return null;
         }
     }));
+    if (claim.lost) { for (const r of results) r?.decoder.close(); return false; }
 
     for (const r of results) {
         if (!r) continue;
@@ -152,6 +166,7 @@ async function loadSessionImpl(session) {
     state.referenceView = 0;
 
     await vc.seekToFrame(0);
+    if (claim.lost) return false;
     setStageStatus('stage1', `${state.views.length} views · ${state.totalFrames} frames`, 'complete');
     setStageStatus('stage2', 'Ready');
     expandStage('stage2');

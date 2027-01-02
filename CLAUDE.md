@@ -91,6 +91,15 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    fit (default 50) and every valid frame is only *evaluated* afterwards.
 3. **The main thread never loads OpenCV.** Overlays reproject with pure-JS
    `calib/geometry.js` (`projectPoints` from stored rvec/tvec).
+3a. **Work that waits holds a claim on the session it is for** (`ui/session-claims.js`). The
+   buttons that open and load sessions stay enabled while a calibration step runs, so the
+   session can be another one by the time a worker answers. A step takes a claim at its start
+   (`claimStep`), calls `claim.check()` right after every `await` and only then writes to `state`
+   or the screen, and ends the claim in a `finally`. Opens and saved sessions are requests: the
+   last one asked for wins, whichever is ready first, and only `claim.take()` replaces the
+   session, so a folder without videos or a refused file stops nothing. A new step that awaits
+   does the same. Detection does not yet, neither the batch nor "Detect current frame" (the batch's
+   abort signal is for Cancel only).
 4. **Nothing per-frame in the DOM.** Frame strip (canvas), virtualized table
    (`ui/virtual-table.js`), swarm plots with one dot per frame per camera and a
    grid-bucketed hover index, galleries capped at 40 cards with lazy thumbnails.
@@ -367,6 +376,8 @@ PRs show the jobs as skipped. Don't "fix" this with `pull_request_target` (fork 
   pattern (wrap the module in a plain object) as in both workers / `loading/opencv-ready.js`.
 - `pool.detect()` transfers the image: never pass a cached `ImageBitmap` from the
   decoder LRU — `createImageBitmap(bitmap)` a copy first (see `detectCurrentFrame`).
+- Clear what a stage shows of a session on `session-closed`, not on `session-loaded`: `state` is
+  empty from the first on, and the second never comes when none of the videos opens.
 - Interactive seeks during a batch run share the decoder queue per view; the GOP
   iterator holds the queue while a GOP is in flight, so a seek waits at most one GOP.
 - `calibrateCameraExtended` cost is superlinear in frames; `Max frames / camera`
