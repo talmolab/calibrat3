@@ -7,6 +7,7 @@
  *   'session-loaded'        {}                 videos are open, state.views populated (always after 'session-closed'; not when none could be opened)
  *   'frame'                 {frame}            current frame rendered
  *   'board-changed'         {board}
+ *   'detections-cleared'    {}                 batch detection started: `state` holds no results of an earlier one any more
  *   'detections-changed'    {}                 batch detection finished / store replaced
  *   'intrinsics-changed'    {}
  *   'extrinsics-changed'    {}                 extrinsics and/or reprojection updated

@@ -89,12 +89,17 @@ export const opened = async (page, times = 1) => {
     await waitLog(page, 'Session open in', times);
     await page.evaluate(async () => { await window.__calibrat3.state.sessionLoading; });
 };
-/** Nothing about the open session has changed for a second: also when the app opened, loaded or wrote more than it should have. */
+/** Nothing about the open session has changed for a second, and no worker has anything to do: also when the app opened, loaded or wrote more than it should have. */
 export async function quiet(page) {
-    const now = () => page.evaluate(() => { const s = window.__calibrat3.state; return JSON.stringify([s.views.map(v => v.name), s.detections?.size, document.getElementById('stage1Status').textContent, window.__calibrat3.controllers.calib.pending.size]); });
+    const now = () => page.evaluate(() => {
+        const s = window.__calibrat3.state, { calib, pool } = window.__calibrat3.controllers;
+        return { busy: calib.pending.size > 0 || pool.pending.size > 0 || s.detectionRunning, seen: JSON.stringify([s.views.map(v => v.name), s.detections?.size, document.getElementById('stage1Status').textContent]) };
+    });
+    const end = Date.now() + 60000;
     for (let last = null, since = Date.now(); Date.now() - since < 1000; await page.waitForTimeout(50)) {
         const n = await now();
-        if (n !== last || !n.endsWith(',0]')) { last = n; since = Date.now(); }
+        if (n.busy || n.seen !== last) { last = n.seen; since = Date.now(); }
+        if (Date.now() > end) throw new Error(`the app was still busy after 60 s: ${JSON.stringify(n)}`);
     }
 }
 
@@ -118,6 +123,37 @@ export async function detect(page) { await step(page, '#runDetectionBtn', '!s.de
 export async function intrinsics(page) { await step(page, '#computeIntrinsicsBtn', 's.intrinsics.filter(Boolean).length === s.views.length'); }
 export async function extrinsics(page) { await step(page, '#computeExtrinsicsBtn', 's.reproj !== null'); }
 export async function bundleAdjustment(page) { await step(page, '#runSbaBtn', 's.sbaResult !== null'); }
+
+/**
+ * From now on what `window.__calibrat3.controllers[pool][method]` answers (only for requests whose
+ * first argument is `type`, if given) reaches the app only after release(page): the workers' real
+ * answers, late however fast the computer is. asked(page) resolves when one has been asked for.
+ */
+export const hold = (page, pool, method, type = null) => page.evaluate(([pool, method, type]) => {
+    const o = window.__calibrat3.controllers[pool], real = o[method];
+    const h = window.__held = {};
+    const released = new Promise((resolve) => { h.release = () => { o[method] = real; resolve(); }; });
+    h.asked = new Promise((resolve) => {
+        o[method] = function (...args) {
+            const answer = real.apply(this, args);
+            if (type !== null && args[0] !== type) return answer;
+            resolve();
+            return answer.then(async (v) => { await released; return v; }, async (e) => { await released; throw e; });
+        };
+    });
+}, [pool, method, type]);
+export const asked = (page) => page.evaluate(() => window.__held.asked);
+/** The answers arrive; wait until the app has done whatever it does with them. */
+export const release = async (page) => { await page.evaluate(() => window.__held.release()); await quiet(page); };
+
+/** Another calibration of the same videos. */
+export function otherCalibration(mine) {
+    const s = JSON.parse(JSON.stringify(mine));
+    s.board = { ...s.board, squareLength: 30, markerLength: 23.4375 };
+    for (const r of s.intrinsics) { r.fx *= 1.25; r.fy *= 1.25; r.K[0][0] *= 1.25; r.K[1][1] *= 1.25; }
+    for (const e of s.extrinsics) e.tvec = [e.tvec[0] + 50, e.tvec[1], e.tvec[2]];
+    return s;
+}
 
 /** What Save session would write now, less its time stamp. */
 export const sessionJson = (page) => page.evaluate(async () => {

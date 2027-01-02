@@ -51,6 +51,30 @@ test('after a board the workers cannot build, the previous board detects as befo
     }
 });
 
+test('two configures at once: each gets the answer about its own board', async () => {
+    if (!haveFfmpeg) return;
+    installWebWorker();
+    const pool = new DetectorPool({ size: 2 });
+    try {
+        await pool.init();
+        // As when another session is opened while a detection is configuring, and detects at once.
+        const first = pool.configure(BOARD, {});
+        const second = pool.configure(normalizeBoard({ boardX: 10, boardY: 10, squareLength: 24, markerLength: 18.75, dictName: 'DICT_4X4_50', legacyPattern: true }), {});
+        await first;
+        await assert.rejects(second, 'the second board is one the workers cannot build: that is its answer, not the first one\'s "configured"');
+
+        // Workers stopped in the middle of a configure never answer it; the next one must not wait for them.
+        pool.configure(normalizeBoard({ ...BOARD, squareLength: 30 }), {}).catch(() => {});
+        await pool.resize(1);
+        let timer;
+        const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('still waiting after 20 s')), 20000); });
+        try { await Promise.race([pool.configure(BOARD, {}), late]); } finally { clearTimeout(timer); }
+        assert.ok(pool.boardKey, 'configured after the resize');
+    } finally {
+        pool.terminate();
+    }
+});
+
 test('workers that could not load start again on the next resize or detection', async () => {
     if (!haveFfmpeg) return;
     installWebWorker();
