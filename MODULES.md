@@ -99,7 +99,7 @@ view's frames with ≥ 4 corners). Imports: board, frame-selection, geometry.
 `chainAbsoluteExtrinsics(relPoses, chain, refIdx, n)`. Imports: board, covisibility, geometry.
 
 ### calib/triangulation.js
-`computeCrossViewReprojection(sba, store, intrinsics, extrinsics, opts)` — per frame,
+`computeCrossViewReprojection(store, intrinsics, extrinsics, opts)` — per frame,
 ids seen by ≥2 cameras, pure-JS DLT (`triangulateDLT(obs, cams)` on
 `undistortToNormalized` coordinates; the `sba` argument is kept for API compatibility
 and unused — the WASM `triangulate_points` was measured to be off by ~3 mm / 1.5 px on

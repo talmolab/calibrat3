@@ -2,7 +2,7 @@
  * loading/calib-worker.js — runs the heavy calibration math off the main
  * thread: intrinsics (calibrateCameraExtended + per-frame solvePnP),
  * extrinsics (covisibility -> relative poses -> chain), cross-view
- * triangulation/reprojection (sba-solver-wasm DLT), and bundle adjustment.
+ * triangulation/reprojection, and bundle adjustment.
  *
  * Classic worker so it can importScripts() opencv.js; the ESM calib modules
  * and the sba wrapper are pulled in with dynamic import().
@@ -166,9 +166,8 @@ function runExtrinsics({ requestId, store: plain, intrinsics, board, refIdx, min
 
 async function runReprojection({ requestId, store: plain, intrinsics, extrinsics, opts }) {
     const progress = progressFn(requestId);
-    const sba = await ensureSba();
     const store = M.store.DetectionStore.fromPlain(plain);
-    return M.tri.computeCrossViewReprojection(sba, store, intrinsics, extrinsics, { ...(opts || {}), onProgress: progress });
+    return M.tri.computeCrossViewReprojection(store, intrinsics, extrinsics, { ...(opts || {}), onProgress: progress });
 }
 
 // ---- bundle adjustment --------------------------------------------------------

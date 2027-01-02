@@ -103,7 +103,7 @@ rendered, detected on the main thread and appended DOM per frame. Here:
 2. **Calibration** (`calib-worker.js`, classic workers that `importScripts`
    opencv.js and `import()` the ESM calib modules + the sba wrapper; a small pool
    via `loading/calib-client.js` so per-camera intrinsics run in parallel) runs
-   `calibrateCameraExtended`, per-frame solvePnP, relative poses, WASM
+   `calibrateCameraExtended`, per-frame solvePnP, relative poses,
    triangulation and bundle adjustment. Progress messages are throttled to ~25 Hz.
    `calibrateCamera`'s LM solve is cubic in the number of frames (a dense
    (9+6n)-sized system per iteration), which is why frames are subsampled for the
