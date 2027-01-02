@@ -59,6 +59,12 @@ if (!haveFfmpeg) {
         const f = await makeBarcodeVideo(path.join(dir, 'hevc-frag.mp4'), { n: N, codec: 'hevc', fragmented: true });
         await checkVideo(f, 'hevc fragmented');
     });
+    for (const [codec, encoder] of [['h264', 'libx264'], ['hevc', 'libx265']]) {
+        test(`${codec} with open GOPs: the frames stored after a keyframe and shown before it are there too`, async () => {
+            if (!(await hasEncoder(encoder))) { console.log(`    (no ${encoder} encoder: skipped)`); return; }
+            await checkVideo(await makeBarcodeVideo(path.join(dir, `${codec}-open.mp4`), { n: N, codec, openGop: true }), `${codec} open GOP`);
+        });
+    }
     test('stopping early (only early frames wanted) ends ffmpeg cleanly', async () => {
         const f = path.join(dir, 'h264.mp4');
         const info = await probeVideo(f);

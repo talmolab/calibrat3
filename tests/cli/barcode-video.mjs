@@ -7,7 +7,7 @@
  * 16 px black/white blocks intact at high quality, so readBarcode() recovers i exactly.
  * Node only (spawns ffmpeg).
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 export const W = 96, H = 64, BLOCK = 16, BITS = 12;
 const COLS = W / BLOCK;
@@ -41,14 +41,23 @@ export function readBarcode(gray, width = W) {
 }
 
 /**
- * Encode `n` barcode frames with ffmpeg.
+ * Encode `n` barcode frames with ffmpeg, a keyframe shown every 24 frames.
  * @param {string} out  output .mp4
- * @param {{n:number, codec?:'h264'|'hevc', fragmented?:boolean, ffmpeg?:string}} o
+ * @param {object} o
+ * @param {number} o.n
+ * @param {'h264'|'hevc'} [o.codec]
+ * @param {boolean} [o.fragmented]
+ * @param {boolean} [o.openGop]  open GOPs: the B-frames shown before a keyframe are stored after it and
+ *     need the GOP before it (frames 21-23, 45-47, ...). Default: the encoder's (x264 closed, x265 open)
+ * @param {number} [o.scale]  times W x H: a hardware decoder can refuse a video as small as that
+ * @param {string} [o.ffmpeg]
  */
-export function makeBarcodeVideo(out, { n, codec = 'h264', fragmented = false, ffmpeg = 'ffmpeg' }) {
+export function makeBarcodeVideo(out, { n, codec = 'h264', fragmented = false, openGop, scale = 1, ffmpeg = 'ffmpeg' }) {
+    const gop = openGop === undefined ? '' : `open-gop=${openGop ? 1 : 0}:`;
     const enc = codec === 'hevc'
-        ? ['-c:v', 'libx265', '-preset', 'fast', '-x265-params', 'bframes=4:keyint=24:min-keyint=24:scenecut=0:b-adapt=0:log-level=error', '-crf', '10', '-tag:v', 'hvc1']
-        : ['-c:v', 'libx264', '-preset', 'veryfast', '-x264-params', 'bframes=3:b-pyramid=normal:b-adapt=0:keyint=24:scenecut=0', '-crf', '10'];
+        ? ['-c:v', 'libx265', '-preset', 'fast', '-x265-params', `${gop}bframes=4:keyint=24:min-keyint=24:scenecut=0:b-adapt=0:log-level=error`, '-crf', '10', '-tag:v', 'hvc1']
+        : ['-c:v', 'libx264', '-preset', 'veryfast', '-x264-params', `${gop}bframes=3:b-pyramid=normal:b-adapt=0:keyint=24:scenecut=0`, '-crf', '10'];
+    if (scale !== 1) enc.push('-vf', `scale=${W * scale}:${H * scale}:flags=neighbor`);
     const mov = fragmented ? ['-movflags', '+frag_keyframe+empty_moov+default_base_moof'] : [];
     const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${W}x${H}`, '-r', '30', '-i', 'pipe:0',
         ...enc, '-pix_fmt', 'yuv420p', ...mov, out];
@@ -63,6 +72,16 @@ export function makeBarcodeVideo(out, { n, codec = 'h264', fragmented = false, f
             p.stdin.end();
         })();
     });
+}
+
+/**
+ * Cut a barcode video at the last keyframe stored before `seconds`, without encoding it again. With
+ * open GOPs the new file starts with frames that nothing can decode: the GOP they need is gone.
+ */
+export function cutBarcodeVideo(file, out, seconds, ffmpeg = 'ffmpeg') {
+    const r = spawnSync(ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', String(seconds), '-i', file, '-c', 'copy', out], { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`ffmpeg cut failed (${r.status}): ${r.stderr || r.error}`);
+    return out;
 }
 
 /** Whether this ffmpeg has an encoder (libx264 / libx265). */

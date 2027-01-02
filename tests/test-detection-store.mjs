@@ -50,6 +50,14 @@ test('summary', () => {
     assert.deepEqual(sum.perView, [2, 1, 0]);
 });
 
+test('unread: images never read, not those where nothing was found', () => {
+    const s = sample();   // frame 0: only a was stored; 10: all three, c with nothing found; 20: touched only
+    assert.deepEqual(s.unread(), [[20], [0, 20], [0, 20]]);
+    assert.deepEqual(DetectionStore.fromJSON(JSON.parse(JSON.stringify(s.toJSON()))).unread(), s.unread());
+    s.set(20, 0, null);   // as a detection that failed
+    assert.deepEqual(s.unread()[0], []);
+});
+
 test('JSON round trip preserves typed arrays', () => {
     const s = sample();
     const json = JSON.parse(JSON.stringify(s.toJSON()));

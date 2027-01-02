@@ -14,6 +14,14 @@
  * Frame indices are PRESENTATION order (cts-sorted). mp4box hands us samples
  * in decode order; for B-frame streams the two differ and we map between them.
  *
+ * Open GOPs: a file can store frames after a keyframe that are shown before it. These LEADING
+ * frames are predicted from the GOP before as well, so they decode only when that GOP went through
+ * the decoder just before, with no flush or restart in between. Both paths keep to two rules: to
+ * get a leading frame, start at the keyframe before its own; after a start, don't feed the leading
+ * frames of the first GOP (given one without its references, a decoder drops it or fails for good:
+ * "Decoding error."). And a start in such a file needs an empty decoder (_cleanStart): its
+ * keyframes, unlike others, don't make the decoder forget what it had before.
+ *
  * Globals: MP4Box, DataStream (lib/mp4box/mp4box.all.min.js).
  */
 
@@ -22,6 +30,7 @@ import { readSampleTable, completeSamples, trackDurationSec, CHUNK_SIZE } from '
 const MAX_STREAM_GAP = 64;      // continue an open stream if the target is at most this many chunks ahead
 const STREAM_WAIT_MS = 250;     // how long to wait for a target frame before feeding more / flushing
 const REORDER_FEED = 6;         // chunks fed past the target so B-frame decoders emit it without a flush
+const MAX_EXTRA_FEED = 16;      // chunks fed beyond that while the target stays away (no codec reorders deeper), before a flush settles it
 const GOP_CACHE_MAX_BYTES = 96 * 1024 * 1024;   // per decoder: bytes of the current GOP kept in memory
 
 export class OnDemandVideoDecoder {
@@ -36,12 +45,16 @@ export class OnDemandVideoDecoder {
         this.frameOfDecode = null;       // Int32Array decodeIdx -> frameIdx
         this.keyframes = [];             // decode indices of sync samples (ascending)
         this.hasBFrames = false;
+        this.hasOpenGops = false;
+        this.leading = null;             // Uint8Array decodeIdx -> 1 if it needs the GOP before its own (open GOP)
         this.tsToFrame = new Map();      // rounded cts(us) -> frameIdx
         this.decoder = null;
+        this._fed = false;               // the decoder was given samples since it was last empty (new, flushed or reset)
         this.config = null;
         this.info = null;
         this._queue = Promise.resolve(); // serializes decode operations
         this._stream = null;             // open display stream: {nextDecode: next chunk to feed, nextOut: next presentation frame the decoder will emit}
+        this._seeksWaiting = 0;          // getFrame() calls waiting for their turn in _queue
         this._waiters = new Map();       // frameIdx -> resolve(bool) for display requests
         this._keepLo = -1; this._keepHi = -1;   // presentation frames to bitmap when their output arrives
         this.bitmapScale = options.bitmapScale || 1;   // <1: cache display bitmaps at reduced resolution (many-camera sessions)
@@ -127,6 +140,14 @@ export class OnDemandVideoDecoder {
             if (order[f] !== f) this.hasBFrames = true;
             this.tsToFrame.set(Math.round(this.samples[order[f]].cts), f);
         }
+        // In the first GOP there is none before: HEVC can have leading frames there that need only
+        // their keyframe (the decoder drops the others), H.264 can't.
+        this.leading = new Uint8Array(order.length);
+        for (let g = this.config.codec.startsWith('avc') ? 0 : 1; g < this.keyframes.length; g++) {
+            const [start, end] = this._gopRange(g);
+            for (let d = start + 1; d <= end; d++) if (this.frameOfDecode[d] < this.frameOfDecode[start]) this.leading[d] = 1;
+        }
+        this.hasOpenGops = this.leading.includes(1);
     }
 
     get totalFrames() { return this.samples.length; }
@@ -214,6 +235,12 @@ export class OnDemandVideoDecoder {
         return [start, end];
     }
 
+    /** The GOP to start at to decode the sample at decode index d. */
+    _startGop(d) {
+        const g = this._gopIndexOfDecode(d);
+        return this.leading[d] && g > 0 ? g - 1 : g;
+    }
+
     _frameOfTimestamp(ts) {
         const f = this.tsToFrame.get(Math.round(ts));
         if (f !== undefined) return f;
@@ -239,7 +266,24 @@ export class OnDemandVideoDecoder {
         this.decoder.configure(this.config);
     }
 
+    /** Give the decoder one sample, unless it is a leading frame of the GOP decoding started at (which ends at firstGopEnd). */
+    _decodeSample(i, data, firstGopEnd) {
+        if (this.leading[i] && i <= firstGopEnd) return;
+        const s = this.samples[i];
+        this._fed = true;
+        this.decoder.decode(new EncodedVideoChunk({ type: s.isKeyframe ? 'key' : 'delta', timestamp: s.cts, duration: s.duration, data }));
+    }
+
+    /** Before feeding from a keyframe on: empty the decoder if the file has open GOPs and samples from elsewhere are in it. */
+    _cleanStart() {
+        if (!this.hasOpenGops || !this._fed) return;
+        this.decoder.reset();
+        this.decoder.configure(this.config);
+        this._fed = false;
+    }
+
     _resetDecoder() {
+        this._fed = false;
         if (this.decoder) { try { this.decoder.close(); } catch (e) { /* ignore */ } }
         this.decoder = null;
         this._stream = null;
@@ -263,13 +307,16 @@ export class OnDemandVideoDecoder {
         this._pinned = frameIdx;   // never evict the frame the caller is about to draw
         const hit = this._cacheGet(frameIdx);
         if (hit) return { bitmap: hit, fromCache: true };
+        this._seeksWaiting++;
         return this._run(async () => {
+            this._seeksWaiting--;
             if (this._closed) return null;
             const again = this._cacheGet(frameIdx);
             if (again) return { bitmap: again, fromCache: true };
             try { await this._decodeForDisplay(frameIdx); }
             catch (e) { if (this._closed) return null; throw e; }
             const bmp = this._cacheGet(frameIdx);
+            if (!bmp && !this._closed) this.log(`${this.name}: frame ${frameIdx} could not be decoded`, 'warn');
             return bmp ? { bitmap: bmp, fromCache: false } : null;
         });
     }
@@ -278,14 +325,15 @@ export class OnDemandVideoDecoder {
      * Streaming display decode. The decoder is kept OPEN between calls: when the
      * requested frame is ahead of the last chunk we fed (playback, stepping), only
      * the missing chunks are fed — one decode per frame instead of a decode from
-     * the keyframe. A backward or far seek restarts at the preceding keyframe.
-     * We never flush() (that would force a keyframe restart); if the target output
-     * has not arrived after `STREAM_WAIT_MS` we flush once and restart next time.
+     * the keyframe. A backward or far seek restarts at the preceding keyframe (a leading
+     * frame of an open GOP: at the one before that).
+     * We never flush() (that would force a keyframe restart) unless the target has not
+     * arrived with MAX_EXTRA_FEED more chunks than it should take, or the file has ended:
+     * then we flush once and restart next time.
      */
     async _decodeForDisplay(frameIdx) {
         const d = this.presentation[frameIdx];
-        const gop = this._gopIndexOfDecode(d);
-        const [gopStart] = this._gopRange(gop);
+        const [gopStart, gopEnd] = this._gopRange(this._startGop(d));
         const last = this.samples.length - 1;
         // Continue the open stream when the wanted PRESENTATION frame has not been emitted yet
         // (outputs arrive in presentation order regardless of B-frame decode order).
@@ -293,7 +341,8 @@ export class OnDemandVideoDecoder {
         const canContinue = st && this.decoder && this.decoder.state === 'configured' &&
             frameIdx >= st.nextOut && frameIdx - st.nextOut <= MAX_STREAM_GAP && st.nextDecode <= last;
         if (!canContinue) {
-            this._stream = { nextDecode: gopStart, nextOut: this.frameOfDecode[gopStart] };
+            if (this.leading[d] && d <= gopEnd) return;   // the file doesn't have the frames it needs
+            this._stream = { nextDecode: gopStart, nextOut: this.frameOfDecode[gopStart], firstGopEnd: gopEnd };
             this.stats.restarts++;
         }
         if (this._reorderFeed === undefined) this._reorderFeed = this.hasBFrames ? REORDER_FEED : 1;
@@ -304,6 +353,7 @@ export class OnDemandVideoDecoder {
         const keepLo = frameIdx, keepHi = Math.min(last, frameIdx + this.lookahead);
         this._keepLo = keepLo; this._keepHi = Math.min(last, keepHi + reorder + 2);
         this._installDisplayHandler();
+        if (!canContinue) this._cleanStart();
         let waiter;
         const arrived = new Promise((resolve) => { waiter = resolve; });
         this._waiters.set(frameIdx, waiter);
@@ -311,6 +361,7 @@ export class OnDemandVideoDecoder {
             // Feed at least up to the target's chunk (+ reorder depth); if the decoder still holds
             // the frame, feed a few more chunks; only flush when the stream has no chunks left.
             let feedTo = Math.min(last, Math.max(this.presentation[frameIdx], this.presentation[keepHi]) + reorder);
+            const feedLimit = Math.min(last, feedTo + MAX_EXTRA_FEED);
             let done = false;
             const tStart = performance.now();
             while (!done) {
@@ -319,12 +370,7 @@ export class OnDemandVideoDecoder {
                     const tr = performance.now();
                     const data = await this.readSampleRange(from, feedTo);
                     this.stats.readMs += performance.now() - tr;
-                    for (let i = from; i <= feedTo; i++) {
-                        const smp = this.samples[i];
-                        this.decoder.decode(new EncodedVideoChunk({
-                            type: smp.isKeyframe ? 'key' : 'delta', timestamp: smp.cts, duration: smp.duration, data: data[i - from],
-                        }));
-                    }
+                    for (let i = from; i <= feedTo; i++) this._decodeSample(i, data[i - from], this._stream.firstGopEnd);
                     this._stream.nextDecode = feedTo + 1;
                 }
                 const tw = performance.now();
@@ -334,13 +380,13 @@ export class OnDemandVideoDecoder {
                 // Still chewing through queued chunks (big restart under load): keep waiting, don't feed more.
                 if (this.decoder && this.decoder.decodeQueueSize > 0) { if (performance.now() - tStart > 60000) throw new Error('decoder stalled'); continue; }
                 this.stats.timeouts++;
-                if (this._stream.nextDecode <= last) {
+                if (this._stream.nextDecode <= feedLimit) {
                     // Decoder output delay is deeper than assumed: feed more now and remember for next time.
                     this._reorderFeed = Math.min(16, this._reorderFeed + 4);
                     this._keepHi = Math.min(last, keepHi + this._reorderFeed + 2);
-                    feedTo = Math.min(last, this._stream.nextDecode + 4);
+                    feedTo = Math.min(feedLimit, this._stream.nextDecode + 4);
                 } else {
-                    try { await this.decoder.flush(); } catch (_) { /* handled by error cb */ }
+                    try { await this.decoder.flush(); this._fed = false; } catch (_) { /* handled by error cb */ }
                     this._stream = null;
                     await Promise.race([arrived, new Promise(r => setTimeout(r, 200))]);
                     done = true;
@@ -433,36 +479,38 @@ export class OnDemandVideoDecoder {
             const d = this.presentation[f];
             const g = this._gopIndexOfDecode(d);
             let entry = byGop.get(g);
-            if (!entry) { entry = { maxDecode: d, frames: new Set() }; byGop.set(g, entry); }
-            entry.frames.add(f);
+            if (!entry) { entry = { maxDecode: d, frames: [], leading: false }; byGop.set(g, entry); }
+            entry.frames.push(f);
             if (d > entry.maxDecode) entry.maxDecode = d;
+            if (this.leading[d]) entry.leading = true;
         }
         const gops = Array.from(byGop.keys()).sort((a, b) => a - b);
 
-        for (const g of gops) {
+        for (let k = 0; k < gops.length;) {
             if (signal?.aborted) return;
-            const entry = byGop.get(g);
-            const [gopStart, gopEnd] = this._gopRange(g);
-            const end = this.hasBFrames ? gopEnd : Math.min(gopEnd, entry.maxDecode);
-            // Serialize with interactive decodes: acquire the queue for this GOP.
+            // Serialize with interactive decodes: hold the queue until the decoder is flushed.
             let release;
             const held = new Promise(r => { release = r; });
             const acquired = new Promise(r => { this._queue = this._queue.then(() => { r(); return held; }, () => { r(); return held; }); });
             await acquired;
             try {
-                yield* this._iterateGop(gopStart, end, entry.frames, maxPending, signal);
+                k = yield* this._iterateRun(gops, k, byGop, maxPending, signal);
             } finally {
                 release();
             }
-            this.stats.gops++;
         }
     }
 
-    async *_iterateGop(gopStart, end, wantedSet, maxPending, signal) {
+    /**
+     * Decode the wanted frames of GOP gops[k] and flush. When leading frames of the next GOP are
+     * wanted it goes on into that one without the flush, as they need this one in the decoder, and
+     * so on; but not while a seek is waiting, which then costs decoding one GOP again.
+     * @returns {number} index into gops of the first GOP not decoded
+     */
+    async *_iterateRun(gops, k, byGop, maxPending, signal) {
         this._closeStream();
-        const data = await this.readSampleRange(gopStart, end);
+        const wantedSet = new Set();   // of the GOPs opened so far
         const pending = [];     // {frame, videoFrame} awaiting yield
-        const outOfOrder = [];  // wanted frames that arrived early (B-frames): sort before yield
         let flushDone = false, error = null, notify = null;
         const wake = () => { if (notify) { const n = notify; notify = null; n(); } };
         const waitEvent = () => new Promise(r => { notify = r; });
@@ -478,10 +526,25 @@ export class OnDemandVideoDecoder {
             wake();
         }, (e) => { error = e; this._resetDecoder(); wake(); });
         this.decoder.ondequeue = wake;
+        this._cleanStart();
 
-        let i = gopStart;
+        let g, start, end, i, data;   // the GOP being fed, its samples [start, end], the next one to feed, their bytes
+        const openGop = async (gop) => {
+            g = gop;
+            [start, end] = this._gopRange(g);
+            if (g === gops[k]) {
+                const entry = byGop.get(g);
+                for (const f of entry.frames) wantedSet.add(f);
+                if (!this.hasBFrames) end = Math.min(end, entry.maxDecode);
+            }
+            i = start;
+            data = await this.readSampleRange(start, end);
+        };
+        const nextNeedsThis = () => gops[k + 1] === g + 1 && byGop.get(g + 1).leading;
         let flushStarted = false;
         try {
+            await openGop(byGop.get(gops[k]).leading && gops[k] > 0 ? gops[k] - 1 : gops[k]);
+            const firstGopEnd = end;
             while (true) {
                 if (error) throw error;
                 if (signal?.aborted) break;
@@ -494,19 +557,23 @@ export class OnDemandVideoDecoder {
                 }
                 if (i <= end) {
                     if (this.decoder.decodeQueueSize < 6 && pending.length < maxPending) {
-                        const s = this.samples[i];
-                        this.decoder.decode(new EncodedVideoChunk({
-                            type: s.isKeyframe ? 'key' : 'delta', timestamp: s.cts, duration: s.duration, data: data[i - gopStart],
-                        }));
+                        this._decodeSample(i, data[i - start], firstGopEnd);
                         i++;
                         continue;
                     }
                     await waitEvent();
                     continue;
                 }
+                if (g < gops[k]) { await openGop(gops[k]); continue; }
+                if (!flushStarted && !this._seeksWaiting && nextNeedsThis()) {
+                    this.stats.gops++;
+                    k++;
+                    await openGop(gops[k]);
+                    continue;
+                }
                 if (!flushStarted) {
                     flushStarted = true;
-                    this.decoder.flush().then(() => { flushDone = true; wake(); }, (e) => { error = e; wake(); });
+                    this.decoder.flush().then(() => { this._fed = false; flushDone = true; wake(); }, (e) => { error = e; wake(); });
                 }
                 if (flushDone) break;
                 await waitEvent();
@@ -516,7 +583,8 @@ export class OnDemandVideoDecoder {
             if (this.decoder) this.decoder.ondequeue = null;
             if (signal?.aborted) this._resetDecoder();
         }
-        void outOfOrder;
+        this.stats.gops++;
+        return k + 1;
     }
 
     // ----------------------------------------------------------------- misc
@@ -601,6 +669,10 @@ export class VideoController {
                             view.ctx.drawImage(r.bitmap, 0, 0, view.canvas.width, view.canvas.height);
                             view.lastBitmap = r.bitmap;
                         } catch (e) { /* bitmap evicted between fetch and draw: keep the previous image */ }
+                    } else {
+                        // Not the picture of another frame under this one's number
+                        view.ctx.clearRect(0, 0, view.canvas.width, view.canvas.height);
+                        view.lastBitmap = null;
                     }
                 }
                 this.state.currentFrame = target;

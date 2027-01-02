@@ -34,7 +34,8 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    walks the wanted frames in ONE pass per view, GOP by GOP, with a single
    `VideoDecoder` that is never reconfigured. Only wanted `VideoFrame`s are kept;
    every other output is closed immediately. Feeding pauses while >`maxPending`
-   wanted frames await the consumer, so memory is bounded. `VideoFrame`s are
+   wanted frames await the consumer, so memory is bounded. The decoder is flushed at the
+   end of each GOP, except before an open GOP whose leading frames are wanted (1c). `VideoFrame`s are
    TRANSFERRED to `detect-worker.js` (OpenCV.js in the worker; dictionary/board/
    detectors cached per board config and detector settings) and closed there. Per-view in-flight cap is
    `max(2, ceil(pool.size / nViews))`: 2 as before when there are enough cameras to fill
@@ -71,7 +72,9 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    target frame to be emitted (outputs come in presentation order); everything the
    decoder emits from the target on is kept, up to `lookahead + reorder depth`, so
    the next steps are cache hits. Only a backward/far seek restarts at the
-   preceding keyframe. The bytes of the current GOP are read once per view
+   preceding keyframe (1c: the one before that for a leading frame). A target that hasn't come after
+   `MAX_EXTRA_FEED` more chunks than it should take is settled by a flush, not by feeding the rest
+   of the file. The bytes of the current GOP are read once per view
    (`readSampleRange` GOP cache) — `File.slice()` round-trips cost tens of ms each
    with 18 views. The output delay of B-frame decoders is learned per decoder
    (`_reorderFeed` grows on a timeout); while `decodeQueueSize > 0` we just wait.
@@ -81,6 +84,22 @@ rendered, detected on the main thread and appended DOM per frame. Here:
    Measured on the 18 x 1680x1200 session: 1.0 decode per displayed frame per view,
    0 keyframe restarts while stepping (it was ~10 decodes and a GOP restart every
    frame before).
+1c. **Open GOPs** (x265's default, x264's `open-gop=1`). A few B-frames shown just before a
+   keyframe are stored after it and are predicted from the GOP before too (`leading` in
+   `loading/video.js`). They decode only if that GOP went through the decoder with no flush or
+   restart since. Fed without it, HEVC ones are dropped, H.264 ones end the decoder ("Decoding
+   error."), and those keyframes don't make a decoder forget what it had. So: batch goes from one
+   GOP into the next without a flush when leading frames of the next are wanted (all of them in one
+   pass, still one decode per frame), and starts one GOP earlier when that one was not just
+   decoded; after any start the leading frames of the first GOP are not fed; and a start in such a
+   file finds the decoder empty (`_cleanStart`: a reset only if the display left samples in it).
+   A seek during a batch makes it flush at the next GOP boundary, and costs decoding one GOP again.
+   Batch decoding of files without open GOPs is as before. Guarded by
+   `tests/e2e/open-gop-frames.mjs`; HEVC needs Google Chrome on a Mac (`CHANNEL=chrome`).
+   A wanted image that still can't be decoded (a file cut at an open keyframe has lost the GOP its
+   first frames need; a damaged one) has no record in the `DetectionStore`, not even an empty one:
+   `store.unread()`. Batch detection says how many and in which cameras in the log, the stage's
+   status and above the table; on screen that camera is blank, not the last picture.
 2. **Calibration** (`calib-worker.js`, classic workers that `importScripts`
    opencv.js and `import()` the ESM calib modules + the sba wrapper; a small pool
    via `loading/calib-client.js` so per-camera intrinsics run in parallel) runs
@@ -167,7 +186,8 @@ with a sorted `frames: Int32Array` (binary search to look up). Exclusions are
 
 ### Data shapes (see `ui/app-state.js`)
 
-- `state.detections`: `DetectionStore` — `get(frame, viewIdx) -> {ids:Int32Array, corners:Float32Array(2n), numMarkers, ms}`;
+- `state.detections`: `DetectionStore` — `get(frame, viewIdx) -> {ids:Int32Array, corners:Float32Array(2n), numMarkers, ms}`,
+  with no ids where nothing was found, `null` where the image was never read (`unread()`);
   `commonIds()` is a true id intersection (the vibe used min-count).
 - `state.intrinsics[v]`: `{K, dist, fx.., rmsError, framesUsed, selectedFrames, coverage, perFrame:{frames, errors, rvecs, tvecs, used, counts}}`.
 - `state.extrinsics[v]`: `{R, rvec, tvec, chain, pairStd}` or `{error}`; reference = identity.
@@ -387,7 +407,8 @@ PRs show the jobs as skipped. Don't "fix" this with `pull_request_target` (fork 
 - Clear what a stage shows of a session on `session-closed`, not on `session-loaded`: `state` is
   empty from the first on, and the second never comes when none of the videos opens.
 - Interactive seeks during a batch run share the decoder queue per view; the GOP
-  iterator holds the queue while a GOP is in flight, so a seek waits at most one GOP.
+  iterator holds the queue while a GOP is in flight, so a seek waits at most one GOP (two in a file
+  with open GOPs).
 - `calibrateCameraExtended` cost is superlinear in frames; `Max frames / camera`
   (default 80) picks frames greedily for grid coverage (`calib/frame-selection.js`).
   All valid frames are still evaluated afterwards so exclusion works on the full set.
