@@ -23,12 +23,20 @@ export const VIDEO_EXT = /\.(mp4|mov|m4v|webm)$/i;
 const CALIB_DIRS = ['calibration_images', 'calibration', 'calib', 'calibration_videos'];
 
 /**
- * @typedef {{name:string, source: File|string, path:string, size?:number}} ViewSource
+ * @typedef {{name:string, source: File|string, path:string, size?:number, openError?:string}} ViewSource
+ *   openError: why its video could not be opened, once loadSession (ui/video-panel.js) has tried.
  * @typedef {{layout:'flat'|'nested'|'none', views:ViewSource[], board:object|null, boardPath:string|null, boardError?:string|null, notes:string[], rootName?:string, dirHandle?:FileSystemDirectoryHandle}} SessionDescription
  *   boardError: the board.toml that could not be read or parsed, and why; then `board` is null.
  *   dirHandle: the picked folder, only when it was opened with the File System Access API;
  *   exports open their save dialog there (ui/stage-export.js).
  */
+
+/** The views loadSession could not open, in words, those with the same reason together: "side, top (no MP4 index …)"; '' when it opened all. */
+export function unopened(views) {
+    const byReason = new Map();
+    for (const v of views) if (v.openError) byReason.set(v.openError, [...(byReason.get(v.openError) || []), v.name]);
+    return [...byReason].map(([why, names]) => `${names.join(', ')} (${why})`).join('; ');
+}
 
 /** Build a session description from a flat list of {path, file} (paths relative to root, '/'-separated). */
 export async function buildSession(entries) {

@@ -194,8 +194,8 @@ Imports: log-panel, session-claims.
 handle), `loadSession(sessionDesc, claim)` (closes the open session and emits `session-closed`, opens
 decoders in parallel, builds canvases, emits `session-loaded`; stops, writing nothing more, when a
 later request takes over; a view whose video can't be opened or has no frames is left out, the
-reason in its `openError`), `unopened(views)` (those views and reasons in words), `updateFrameInfo`, `registerKeyHandler`.
-Imports: app-state, loading/video, log-panel, stages, overlays, events.
+reason in its `openError`), `updateFrameInfo`, `registerKeyHandler`.
+Imports: app-state, loading/video, loading/folder-loader, log-panel, stages, overlays, events.
 
 ### ui/worker-controls.js
 `startWorkers`, `setDetectionWorkersBusy`, `waitForDetectionWorkers` — top-bar
@@ -328,6 +328,7 @@ A pool that failed to start is dropped, so the next `resize`, `init` or `request
 `scanDirectoryHandle` (keeps the folder as `session.dirHandle`), `scanFileList`,
 `pickSessionFolder` (the picker alone: `{handle}` for `scanDirectoryHandle`), `loadSampleSession`,
 `VIDEO_EXT`. A board.toml that is there but can't be read or parsed is `session.boardError`.
+`unopened(views)` lists the cameras whose video did not open, with the reasons (their `openError`).
 Imports: import-export/toml.
 
 ### loading/opencv-ready.js

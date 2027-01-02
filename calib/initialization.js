@@ -9,13 +9,13 @@
 import { state, controllers } from '../ui/app-state.js';
 import { initLogPanel, log } from '../ui/log-panel.js';
 import { $, setupStageHeaders, showError, setStageStatus, expandStage, setEnabled } from '../ui/stages.js';
-import { setupVideoPanel, loadSession, unopened, registerKeyHandler } from '../ui/video-panel.js';
+import { setupVideoPanel, loadSession, registerKeyHandler } from '../ui/video-panel.js';
 import { setupDetectStage, setBoardForm, setBoardSource, setDetectionForm, boardSetByUrl, boardPresetChoice, renderResults as renderDetections } from '../ui/stage-detect.js';
 import { setupIntrinsicsStage, toggleIntrinsicsExclusion, stepWorst as stepWorstIntr, renderResults as renderIntrinsics } from '../ui/stage-intrinsics.js';
 import { setupExtrinsicsStage, toggleExtrinsicsExclusion, stepWorst as stepWorstExtr } from '../ui/stage-extrinsics.js';
 import { setupExportStage } from '../ui/stage-export.js';
 import { startWorkers } from '../ui/worker-controls.js';
-import { loadSampleSession, pickSessionFolder, scanDirectoryHandle, scanFileList } from '../loading/folder-loader.js';
+import { loadSampleSession, pickSessionFolder, scanDirectoryHandle, scanFileList, unopened } from '../loading/folder-loader.js';
 import { validateSession, restoreSession } from '../import-export/session-save.js';
 import { emit } from '../ui/events.js';
 import { sessionClaims } from '../ui/session-claims.js';
