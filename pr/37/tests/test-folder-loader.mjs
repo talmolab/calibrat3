@@ -1,5 +1,5 @@
 import { test, run, assert } from './harness.mjs';
-import { buildSession, scanDirectoryHandle, loadSampleSession, VIDEO_EXT, shortenNames } from '../loading/folder-loader.js';
+import { buildSession, scanDirectoryHandle, loadSampleSession, unopened, VIDEO_EXT, shortenNames } from '../loading/folder-loader.js';
 
 const fakeFile = (text = '', size = 1000) => ({ size, text: async () => text });
 const BOARD = 'board_x = 5\nboard_y = 7\nsquare_length = 30\nmarker_length = 22.5\nmarker_bits = 5\ndict_size = 100\n';

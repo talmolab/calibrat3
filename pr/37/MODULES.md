@@ -194,7 +194,7 @@ Imports: log-panel, session-claims.
 handle), `loadSession(sessionDesc, claim)` (closes the open session and emits `session-closed`, opens
 decoders in parallel, builds canvases, emits `session-loaded`; stops, writing nothing more, when a
 later request takes over; a view whose video can't be opened or has no frames is left out, the
-reason in its `openError`), `unopened(views)` (those views and reasons in words), `updateFrameInfo`, `registerKeyHandler`.
+reason in its `openError`), `updateFrameInfo`, `registerKeyHandler`.
 Imports: app-state, loading/video, log-panel, stages, overlays, events.
 
 ### ui/worker-controls.js

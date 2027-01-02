@@ -5,6 +5,7 @@
  */
 
 import { state, controllers, resetCalibrationState } from './app-state.js';
+import { unopened } from '../loading/folder-loader.js';
 import { OnDemandVideoDecoder, VideoController } from '../loading/video.js';
 import { log, fmtMs } from './log-panel.js';
 import { $, el, setStageStatus, expandStage, showError, hideError, setEnabled } from './stages.js';
@@ -178,13 +179,6 @@ export async function loadSession(session, claim) {
     log(`Session open in ${fmtMs(performance.now() - t0)}: ${state.views.length} synchronized views, ${state.totalFrames} frames`, 'success');
     emit('session-loaded', { session });
     return true;
-}
-
-/** The views loadSession could not open, in words, those with the same reason together: "side, top (no MP4 index …)"; '' when it opened all. */
-export function unopened(views) {
-    const byReason = new Map();
-    for (const v of views) if (v.openError) byReason.set(v.openError, [...(byReason.get(v.openError) || []), v.name]);
-    return [...byReason].map(([why, names]) => `${names.join(', ')} (${why})`).join('; ');
 }
 
 export function updateSeekbarVisual(frame) {
