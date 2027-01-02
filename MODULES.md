@@ -99,7 +99,7 @@ view's frames with ≥ 4 corners). Imports: board, frame-selection, geometry.
 `chainAbsoluteExtrinsics(relPoses, chain, refIdx, n)`. Imports: board, covisibility, geometry.
 
 ### calib/triangulation.js
-`computeCrossViewReprojection(sba, store, intrinsics, extrinsics, opts)` — per frame,
+`computeCrossViewReprojection(store, intrinsics, extrinsics, opts)` — per frame,
 ids seen by ≥2 cameras, pure-JS DLT (`triangulateDLT(obs, cams)` on
 `undistortToNormalized` coordinates; the `sba` argument is kept for API compatibility
 and unused — the WASM `triangulate_points` was measured to be off by ~3 mm / 1.5 px on
@@ -308,13 +308,15 @@ marker's 4 corners (board identification); takes `image` or `gray` too.
 
 ### loading/load-opencv.js  (classic script, `importScripts`ed by both workers)
 `loadOpenCV()` — fetches opencv.js piece by piece and runs it, sending `{type:'starting', step}`
-on the way (`startStep(step)`), so the page can tell a slow load from a stalled one. From a
+on the way (`startStep(step)`), so the page can tell a slow load from a stalled one.
+`fetchInPieces(url, name, tell, signal)` does the fetching, also for the calibration worker's solver. From a
 `file:` URL (the command line) it is a plain `importScripts`.
 
 ### loading/worker-start.js
 `unlessQuiet(ready, limitMs, where)` — fails a start of the workers once none of them has said
 anything for `START_QUIET_MS` (60 s; 0 = never); `workerSpoke()` (any worker, of either pool,
-said something), `describeSteps(steps)`. Used by detect-pool and calib-client. Imports: none.
+said something), `describeSteps(steps)`. Used by detect-pool and calib-client, which also limits the
+solver's load with it. Imports: none.
 
 ### loading/detect-pool.js
 `DetectorPool({size, log, onReady, startQuietMs})` — `init`, `configure(board, options)` (options checked by
@@ -327,7 +329,9 @@ wantThumb})` → Promise, `markers({frame, view, image | gray, width, height, di
 → Promise (no configure needed), least-loaded dispatch, `stats`, `terminate`.
 
 ### loading/calib-worker.js  (classic worker)
-`importScripts` opencv.js + dynamic `import()` of calib modules and the sba wrapper.
+`importScripts` opencv.js + dynamic `import()` of calib modules; sba-solver-wasm is loaded by the first
+`sba` request with `engine: 'wasm'`, which reports it (`loading` with a step, then `loaded`) and stops
+waiting for it on `giveUp`.
 Requests: `intrinsics`, `extrinsics`, `reprojection`, `sba`, `ping`; replies `progress`
 / `result` / `error` / `log`.
 
@@ -335,6 +339,7 @@ Requests: `intrinsics`, `extrinsics`, `reprojection`, `sba`, `ping`; replies `pr
 `CalibWorker({log, size, onBusyChange, onReady, startQuietMs})` — a small pool (default `min(4, cores-2)`) so per-camera
 intrinsics run in parallel; `init`, `resize` (0 = Auto), `request(type, payload, {onProgress})`, `terminate`.
 A pool that failed to start is dropped, so the next `resize`, `init` or `request` starts it again;
+a request whose solver load hears nothing for `startQuietMs` fails, and the worker stays;
 `onReady(ok, error)` reports each start that settles, whoever started it.
 
 ### loading/folder-loader.js
@@ -439,8 +444,9 @@ with `--session-out` / `--report` next to the TOML.
   and changes nothing; frame numbers written as text restore as numbers), `test-session-claims` (who
   owns the state when opens, saved sessions and running steps overlap, in every order),
   `test-worker-start` (a start nobody answers fails and the next use starts the workers again, a slow one
-  that moves is not cut off; simulated clock and workers).
-- `cli/test-worker-steps.mjs` (Node only) — the messages the real workers send while they start.
+  that moves is not cut off; the same for the bundle adjustment solver; simulated clock and workers).
+- `cli/test-worker-steps.mjs` (Node only) — the messages the real workers send while they start and while
+  the solver loads, and that cross-view reprojection loads nothing.
 - `cli/test-ffmpeg-frames.mjs` (Node only, needs ffmpeg) — ffmpeg frame N is the app's frame N
   on B-frame videos (H.264, fragmented H.264, fragmented HEVC) whose frames show their own
   number as a barcode (`cli/barcode-video.mjs`).
