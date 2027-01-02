@@ -29,6 +29,7 @@ export class DetectorPool {
         this.boardKey = null;
         this.stats = { detections: 0, totalMs: 0 };
         this._readyPromise = null;
+        this._configuring = Promise.resolve();
     }
 
     /**
@@ -85,7 +86,15 @@ export class DetectorPool {
      * Build detectors for `board` in every worker (cached by config key). `options`: the
      * detector settings of calib/detection-options.js (checked here; missing ones take the defaults).
      */
-    async configure(board, options = {}) {
+    configure(board, options = {}) {
+        // One at a time: a run whose session was replaced may still be configuring when the next
+        // one starts, and a worker's answer does not say which board it is about.
+        const turn = this._configuring.then(() => this._configure(board, options));
+        this._configuring = turn.catch(() => {});
+        return turn;
+    }
+
+    async _configure(board, options) {
         options = normalizeDetectionOptions(options);
         await this.init();
         const key = `${board.boardX}x${board.boardY}|${board.squareLength}|${board.markerLength}|${board.dictName}|legacy=${!!board.legacyPattern}|fast=${options.fastMarkers}|${detectorKey(options)}`;
@@ -195,6 +204,7 @@ export class DetectorPool {
     }
 
     terminate() {
+        this._configuring = Promise.resolve();   // workers that are gone answer no configure: the next one must not wait for theirs
         for (const w of this.workers) w.terminate();
         this.workers = [];
         this.inFlight = [];
