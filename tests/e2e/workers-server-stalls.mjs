@@ -69,6 +69,8 @@ try {
         const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
         if (process.env.VERBOSE) page.on('console', (m) => console.log(`   [${m.type()}] ${m.text()}`));
         await page.clock.install();
+        // 4 workers of each kind on any machine: a count the pool already has restarts nothing, and the counts set below are 1 to 3
+        await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 6 }));
         await page.goto(`${proxy.base}/index.html`, { waitUntil: 'load' });
         return page;
     };
@@ -96,6 +98,8 @@ try {
     await r.scenario('1. detect-worker.js held', async () => {
         const page = await open();
         await ready(page);
+        const auto = await now(page);
+        r.check(auto.detect === 4 && auto.calib === 4, 'the page opens with 4 workers of each kind: every count set below restarts a pool', auto);
         await page.click('#loadSampleBtn');
         await page.waitForSelector('#detectCurrentBtn:not([disabled])', { timeout: 60000 });
         proxy.hold('detect-worker.js');
