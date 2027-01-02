@@ -143,11 +143,11 @@ session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`. Ev
 saved session's load goes through `asked`, which holds its claim (ui/session-claims) from the click
 until it has ended: the last session asked for is the one open, and a saved session waits for the
 opens asked for before it. `useSessionBoard` fills the board form from board.toml, or reports one
-that could not be read (error banner) or is not there (log); `reportUnopened` then adds to the
-banner the cameras whose video could not be opened, and why. A restored session
+that could not be read (error banner) or is not there (log). A restored session
 redraws every stage, the TOML preview and the export buttons from the restored state, the parts
 the file leaves out too (a file without detections clears the open session's results from the
 screen); a file without a board leaves the board form as it is.
+`reportUnopened` adds to the error banner the cameras whose video could not be opened, and why.
 Imports: ui/app-state, ui/log-panel, ui/stages, ui/video-panel, ui/stage-*, ui/events,
 ui/session-claims, ui/worker-controls, loading/folder-loader, import-export/session-save.
 
