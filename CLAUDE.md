@@ -144,7 +144,7 @@ in flight per view (the app: `max(2, ceil(workers / views))`) so every thread is
 `auto` board pattern (even-row boards without a board.toml `legacy_pattern`) is probed on 5
 frames spread over each video instead of the frame on screen; no default board (the app's form
 starts on 8 x 11 DICT_4X4_1000): without a board.toml the CLI stops unless all five board flags
-are given (or `--board`), because the lab uses several boards and a wrong one silently detects nothing; no thumbnails;
+are given (or `--board`), and with one it stops for the values neither the file nor a flag gives, because the lab uses several boards and a wrong one silently detects nothing; no thumbnails;
 Auto (`--board auto` or board.toml `preset = "auto"`) looks at frames spread over the sampled ones
 (the app starts with the frame on screen), decoded by fast seek, and stops the run (exit 3) where
 the app would ask the user — no automatic fallback to board.toml's other values. Thread counts come

@@ -29,7 +29,7 @@ import { DetectorPool } from '../loading/detect-pool.js';
 import { CalibWorker } from '../loading/calib-client.js';
 import { buildSession, VIDEO_EXT } from '../loading/folder-loader.js';
 import { DetectionStore } from '../calib/detection-store.js';
-import { normalizeBoard, DEFAULT_BOARD, legacyPatternDiffers, numCorners, DICT_NAMES } from '../calib/board.js';
+import { normalizeBoard, legacyPatternDiffers, numCorners, DICT_NAMES } from '../calib/board.js';
 import { CALIBIO_PRESETS, presetById, presetBoard, presetForBoard } from '../calib/board-presets.js';
 import { identifyCalibioBoard, AUTO_SEARCH, sizeAmbiguityText } from '../calib/board-identify.js';
 import { stridedFrames, parseFrameList } from '../calib/frame-selection.js';
@@ -570,6 +570,9 @@ function listBoards() {
 
 /** --board and --square as given: {flag, preset, auto, square}. */
 function boardRequest(a) {
+    // --dict "$DICT" with DICT unset: an empty value is neither the file's nor one of the user's.
+    const empty = BOARD_VALUES.map(([, flag]) => flag).filter(flag => a[flag] !== undefined && !a[flag].trim());
+    if (empty.length) throw new UsageError(`${empty.map(k => `--${k}`).join(', ')}: no value given. Give one, or leave the flag out to use board.toml's`);
     let square = null;
     if (a.square !== undefined) {
         square = Number(a.square);
@@ -588,16 +591,26 @@ function boardRequest(a) {
     return { flag: key, preset, auto, square };
 }
 
+/** The five values that make a board: [name, its flag, what board.toml calls it]. */
+const BOARD_VALUES = [
+    ['boardX', 'board-x', 'board_x'], ['boardY', 'board-y', 'board_y'],
+    ['squareLength', 'square', 'square_length'], ['markerLength', 'marker', 'marker_length'],
+    ['dictName', 'dict', 'marker_bits with dict_size'],
+];
+
 /**
  * Which board to detect, and how it was chosen (the report's `board`). --board replaces
  * board.toml. Otherwise board.toml as the app reads it: `preset = "auto"` (square_length, or
  * --square, is Auto's size hint) or a preset whose values the file's own override, then the
- * board flags override the file's values; without a board.toml, the five board flags.
+ * board flags override the file's values; without a board.toml, the five board flags. Every one
+ * of the five values comes from the file or a flag: one that neither gives is an error, since a
+ * guessed board calibrates to the wrong scale, or detects nothing, without saying so.
  * @returns {{board: object|null (null: Auto identifies it), pattern: 'auto'|'new'|'legacy',
  *            auto: {squareHint, squareHintFrom}|null, info: object}}
  */
 function boardSpec(a, req, session, patternArg, root) {
-    const fromToml = session.board || null;
+    // An empty board.toml parses, to a board with no values at all.
+    const fromToml = session.board && Object.keys(session.board).length ? session.board : null;
     const info = {
         preset: null, sku: null, label: null, source: null, requested: null, method: null,
         boardToml: session.boardPath || null, boardTomlUsed: false, overrides: [], notes: [], auto: null,
@@ -643,20 +656,25 @@ function boardSpec(a, req, session, patternArg, root) {
         // A board.toml that does not parse (an unknown preset name, say) is not "no board.toml".
         const broken = session.notes.find(n => /^Failed to parse .*board\.toml/i.test(n));
         if (broken) throw new UsageError(`${broken}: fix it, or name the board with --board <preset|auto>`);
-        // No silent default board: a lab uses several boards, and a wrong one detects nothing.
-        const missing = ['board-x', 'board-y', 'square', 'marker', 'dict'].filter(k => a[k] === undefined);
+        const missing = BOARD_VALUES.filter(([, flag]) => a[flag] === undefined);
         if (missing.length) {
-            throw new UsageError(`no board.toml in ${root}: put one next to the videos (as the app's Export writes it), ` +
-                `name a calib.io board with --board <preset|auto>, or describe the board with ${missing.map(k => `--${k}`).join(', ')}`);
+            throw new UsageError((session.boardPath ? `${session.boardPath} in ${root} has no board values in it: write them (as the app's Export does), `
+                : `no board.toml in ${root}: put one next to the videos (as the app's Export writes it), `) +
+                `name a calib.io board with --board <preset|auto>, or describe the board with ${missing.map(([, flag]) => `--${flag}`).join(', ')}`);
         }
         info.source = 'board-flags';
-        log('No board.toml; board from the command line');
+        log(`${session.boardPath ? `No board values in ${session.boardPath}` : 'No board.toml'}; board from the command line`);
     } else {
+        const missing = BOARD_VALUES.filter(([name, flag]) => a[flag] === undefined && (fromToml[name] === undefined || Number.isNaN(fromToml[name])));
+        if (missing.length) {
+            throw new UsageError(`${session.boardPath} in ${root} gives no usable ${missing.map(([, , key]) => key).join(', ')}: complete it, ` +
+                `or give ${missing.map(([, flag]) => `--${flag}`).join(', ')}`);
+        }
         Object.assign(info, { source: 'board.toml', boardTomlUsed: true });
         log(`Board from ${session.boardPath}${fromToml.preset ? ` (preset = "${fromToml.preset}")` : ''}`);
     }
     info.requested = fromToml && fromToml.preset ? fromToml.preset : 'custom';
-    const b = { ...DEFAULT_BOARD, ...(fromToml || {}) };
+    const b = { ...fromToml };
     delete b.preset;
     const set = (flag, key, value) => { b[key] = value; if (fromToml) info.overrides.push(flag); };
     if (a['board-x']) set('board-x', 'boardX', intArg(a['board-x'], 'board-x', 8, 3));
