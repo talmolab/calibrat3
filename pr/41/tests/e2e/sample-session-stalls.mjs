@@ -8,8 +8,9 @@
  *   2. the four videos held: the same
  *   3. one video stops on the way: the session opens without that camera, and says so
  *   4. the videos come in pieces, 50 s apart: the session opens
- *   5. one video's first frame held: the session opens with that view blank, and says so; the next
- *      step shows it, and detection works
+ *   5. one video's first frame held: the session opens with that view blank, and says so; batch
+ *      detection says why it has no images of it; once it answers, the next step shows it and
+ *      detection works
  *   6. a video held during playback: playback stops and says why; then it plays again
  *
  * The page's clock is Playwright's (the minutes are not waited out), the connections are real ones
@@ -19,7 +20,7 @@
  * Env: BASE, HEADFUL=1, VERBOSE=1 (echo page console).
  */
 import { chromium } from 'playwright';
-import { serve, stallingProxy, reporter, banner, SAMPLE_VIEWS } from './session-helpers.mjs';
+import { serve, stallingProxy, reporter, banner, logText, SAMPLE_VIEWS } from './session-helpers.mjs';
 
 const VIDEOS = SAMPLE_VIEWS.map(v => `${v}.mp4`), SILENT = 'the server sent nothing for 60 s';
 const { base, stop } = await serve();
@@ -115,6 +116,13 @@ try {
         proxy.hold('top.mp4', 0, 1, 2);   // its HEAD and its index come, the frames do not
         let s = await stalled(page, 5, 'the frames of top.mp4 never came');
         r.check(s.views.length === 4 && s.usable && s.blank.join() === 'top' && s.banner?.startsWith(`Frame 0 could not be read: top (${SILENT})`), '5. then the session is open, that view blank, and says so', s);
+        if (s.usable) {
+            await page.click('#runDetectionBtn');
+            await pass(page, 65);
+            await page.waitForFunction(() => !window.__calibrat3.state.detectionRunning && !document.getElementById('detectCurrentBtn').disabled, null, { timeout: 30000 }).catch(() => {});
+            const status = await page.textContent('#stage2Status'), log = await logText(page);
+            r.check(/21 images not read \(top 21\)/.test(status) && log.includes(`the video could not be read there (top: ${SILENT})`), '5. batch detection with it still silent: says that top was not read, and why', { status, log: log.split('\n').slice(-6) });
+        }
         proxy.forget('top.mp4');
         if (s.usable) {
             await page.click('#nextFrameBtn');
