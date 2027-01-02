@@ -20,6 +20,9 @@
  *
  *   claim.end();                                   // always, in a finally
  *
+ * Batch detection is work too. When it starts afresh it empties the results a calibration step was
+ * started from, so it calls take() as well: that ends the claims of the other work, not of requests.
+ *
  * Requests count in the order the user made them, not the order they get ready in: the last one
  * asked for wins. take() is what replaces the session, so a request that comes to nothing (a folder
  * without videos, a refused file) leaves the open session and the work on it alone.
@@ -41,12 +44,14 @@ class Claim {
     }
 
     /**
-     * Replace the session: the work on the one that was open and every earlier request lose their
-     * claims. Returns false, and does nothing, if this request has lost its own.
+     * Replace what `state` holds. A request replaces the session: the work on the one that was open
+     * and every earlier request lose their claims. Work replaces the results other work was started
+     * from: that loses its claims. `why` is passed to their onLost. Returns false, and does nothing,
+     * if this claim is lost itself.
      */
-    take() {
+    take(why = 'another session was opened or loaded') {
         if (this.lost) return false;
-        for (const c of Array.from(this.claims.live)) if (c !== this && (!c.replaces || c.turn < this.turn)) c._lose();
+        for (const c of Array.from(this.claims.live)) if (c !== this && (!c.replaces || (this.replaces && c.turn < this.turn))) c._lose(why);
         return true;
     }
 
@@ -69,10 +74,10 @@ class Claim {
 
     end() { this.claims.live.delete(this); this._resolve(); }
 
-    _lose() {
+    _lose(why) {
         this.lost = true;
         this.end();
-        if (this.onLost) this.onLost();
+        if (this.onLost) this.onLost(why);
     }
 }
 
