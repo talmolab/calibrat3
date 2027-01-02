@@ -26,7 +26,7 @@ function server() {
             sends(text) { out.enqueue(new TextEncoder().encode(text)); },
             ends() { out.close(); },
         };
-        signal?.addEventListener('abort', () => reject(signal.reason));
+        signal?.addEventListener('abort', () => { reject(signal.reason); out?.error(signal.reason); });
         asked.push(q);
     });
     return { asked, fetch };
@@ -45,6 +45,24 @@ test('a file the server never sends: an error after a minute, and the connection
         assert.equal(read.error.message, 'the server sent nothing for 60 s', 'why');
         assert.ok(s.asked[0].signal.aborted, 'the request is given up');
         assert.equal(clock.timers.size, 0, 'timers left running');
+    }, { fetch: s.fetch });
+});
+
+test('a read that is cancelled ends at once, before its answer and in the middle of it', () => {
+    const s = server();
+    return simulated(async (clock) => {
+        for (const begun of [false, true]) {
+            const cancel = new AbortController(), read = watch(readFromServer('top.mp4', { signal: cancel.signal }));
+            const q = s.asked.at(-1);
+            if (begun) { q.answer(206); await settled(clock); q.sends('a'); }
+            await settled(clock);
+            assert.equal(read.state, 'waiting', 'before the cancel:');
+            cancel.abort(new Error('cancelled'));
+            await settled(clock);
+            assert.deepEqual([read.state, read.error?.message, read.error?.quiet], ['failed', 'cancelled', undefined], 'at once');
+            assert.ok(q.signal.aborted, 'the request is given up');
+            assert.equal(clock.timers.size, 0, 'timers left running');
+        }
     }, { fetch: s.fetch });
 });
 
