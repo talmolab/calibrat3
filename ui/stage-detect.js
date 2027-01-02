@@ -16,7 +16,7 @@ import { identifyCalibioBoard, AUTO_SEARCH, sizeAmbiguityText } from '../calib/b
 import { stridedFrames } from '../calib/frame-selection.js';
 import { normalizeDetectionOptions, changedDetectionOptions, describeDetectionOptions } from '../calib/detection-options.js';
 import { log, fmtMs } from './log-panel.js';
-import { $, el, intInput, numInput, setStageStatus, expandStage, setEnabled, showError, Progress, errorColor } from './stages.js';
+import { $, el, intInput, numInput, setStageStatus, expandStage, setEnabled, showError, Progress, claimStep, errorColor } from './stages.js';
 import { FrameStrip, viridisLike } from './frame-strip.js';
 import { VirtualTable } from './virtual-table.js';
 import { emit, on } from './events.js';
@@ -237,11 +237,13 @@ function autoFrames() {
 
 /**
  * Find which calib.io board the videos show: ArUco markers of each view on the current frame,
- * then on more frames until calib/board-identify.js decides (or AUTO_MAX_FRAMES).
+ * then on more frames until calib/board-identify.js decides (or AUTO_MAX_FRAMES). For the detection
+ * that holds `claim`: throws when that is lost, like everything else here that waits.
  */
-async function identifyBoardFromVideo() {
+async function identifyBoardFromVideo(claim) {
     const pool = controllers.pool;
     await pool.init();
+    claim.check();
     const obs = autoObservations || [];
     const done = new Set(obs.map(o => o.frame));
     let r = identifyCalibioBoard(obs, { squareHint: squareHint() });
@@ -256,6 +258,7 @@ async function identifyBoardFromVideo() {
             const copy = await createImageBitmap(fr.bitmap);   // the cached bitmap must not be transferred away
             return pool.markers({ frame, view: v, image: copy, width: view.canvas.width, height: view.canvas.height, dictNames: AUTO_DICTS, enough: AUTO_ENOUGH });
         }));
+        claim.check();
         let any = false;
         for (const m of res) {
             if (!m) continue;
@@ -276,10 +279,11 @@ async function identifyBoardFromVideo() {
  * Throws (with what to do) when it can't: no calib.io board (back to Custom), or a grid
  * calib.io sells in several sizes (stays on Auto: pick the size, or type it in Square).
  */
-async function resolvePreset() {
+async function resolvePreset(claim) {
     if (boardPresetChoice() !== 'auto') return;
     const t0 = performance.now();
-    const r = await identifyBoardFromVideo();
+    const r = await identifyBoardFromVideo(claim);
+    claim.check();
     if (r.status === 'match') {
         applyPresetChoice(r.preset.id);
         log(`Auto (calib.io): ${r.preset.label} (${r.preset.sku}), found in ${fmtMs(performance.now() - t0)} — ${r.reason}`, 'success');
@@ -299,7 +303,7 @@ async function resolvePreset() {
  * conventions and keeping the one that finds more corners. Only matters for even-row boards.
  * Sets the select to the winner so batch detection and the exported board.toml are explicit.
  */
-async function resolvePattern(board, options) {
+async function resolvePattern(board, options, claim) {
     if (boardPatternChoice() !== 'auto') return board;
     if (!legacyPatternDiffers(board)) {
         log(`Board pattern: ${board.boardY} rows (odd) — legacy and current ChArUco layouts are identical, nothing to probe`);
@@ -311,6 +315,7 @@ async function resolvePattern(board, options) {
     const score = async (legacy) => {
         const b = normalizeBoard({ ...board, legacyPattern: legacy });
         await pool.configure(b, options);
+        claim.check();
         const rs = await Promise.all(state.views.map(async (view, v) => {
             const r = await view.decoder.getFrame(frame);
             if (!r) return null;
@@ -319,7 +324,10 @@ async function resolvePattern(board, options) {
         }));
         return { corners: rs.reduce((a, r) => a + (r ? r.ids.length : 0), 0), markers: rs.reduce((a, r) => a + (r ? r.numMarkers : 0), 0) };
     };
-    const cur = await score(false), leg = await score(true);
+    const cur = await score(false);
+    claim.check();
+    const leg = await score(true);
+    claim.check();
     const legacy = leg.corners > cur.corners;
     $('boardPattern').value = legacy ? 'legacy' : 'new';
     log(`Board pattern probe on frame ${frame} (${board.boardX}x${board.boardY}, even rows): current layout ${cur.corners} corners / ${cur.markers} markers, legacy (< 4.6) layout ${leg.corners} corners / ${leg.markers} markers → using ${legacy ? 'legacy' : 'current'}${cur.corners === 0 && leg.corners === 0 ? ' (neither found the board on this frame — pick a frame that shows it and detect again)' : ''}`, cur.corners === 0 && leg.corners === 0 ? 'warn' : 'info');
@@ -381,6 +389,28 @@ export function setDetectionForm(options) {
     if (['recoverMarkers', 'minMarkerPerimeterRate', 'markerRefinement', 'adaptiveThreshWinSizeMax'].some(k => k in c)) $('detectionAdvanced').open = true;
 }
 
+/**
+ * No detection runs any more: the controls are free again. Called when one ends, and at once when
+ * it loses its session, before whatever it still waits for has come. (A session that is opening
+ * then disables its buttons until its videos are open.)
+ */
+function detectionOver() {
+    detectionBusy = false;
+    state.detectionRunning = false;
+    state.detectionAbort = null;
+    setDetectionWorkersBusy(false);
+    $('cancelDetectionBtn').style.display = 'none';
+    setEnabled('runDetectionBtn', true);
+    setEnabled('detectCurrentBtn', true);
+}
+
+/** The last thing a detection does, whether it kept its claim or not. */
+function endDetection(claim) {
+    if (claim.lost) setDetectionWorkersBusy(detectionBusy || state.detectionRunning);   // its last frames have left the workers: their count can be set again
+    else detectionOver();
+    claim.end();
+}
+
 // ---- single frame --------------------------------------------------------------
 
 export async function detectCurrentFrame() {
@@ -389,15 +419,20 @@ export async function detectCurrentFrame() {
     setDetectionWorkersBusy(true);
     const pool = controllers.pool;
     const frame = state.currentFrame;
+    const claim = claimStep('Detect current frame', null, () => { $('detectCurrentResult').textContent = ''; detectionOver(); });
     const t0 = performance.now();
     try {
         $('detectCurrentResult').textContent = 'detecting…';
         const options = getDetectionOptions();
         await waitForDetectionWorkers();
-        await resolvePreset();
-        const board = await resolvePattern(getBoardFromForm(), options);
+        claim.check();
+        await resolvePreset(claim);
+        claim.check();
+        const board = await resolvePattern(getBoardFromForm(), options, claim);
+        claim.check();
         state.board = board;
         await pool.configure(board, options);
+        claim.check();
         const results = await Promise.all(state.views.map(async (view, v) => {
             const r = await view.decoder.getFrame(frame);
             if (!r) return null;
@@ -405,17 +440,18 @@ export async function detectCurrentFrame() {
             const copy = await createImageBitmap(r.bitmap);
             return pool.detect({ frame, view: v, image: copy, width: view.canvas.width, height: view.canvas.height });
         }));
+        claim.check();
         state.liveDetection = { frame, perView: results.map(r => r ? { ids: r.ids, corners: r.corners } : null) };
         const parts = results.map((r, v) => `${state.views[v].name}: ${r ? `${r.numMarkers} markers / ${r.ids.length} corners (${r.ms.toFixed(0)} ms)` : 'no frame'}`);
         $('detectCurrentResult').textContent = parts.join(' · ');
         log(`Frame ${frame}: ${parts.join('; ')} — total ${fmtMs(performance.now() - t0)}`, results.some(r => r && r.ids.length) ? 'success' : 'warn');
         controllers.video.redraw();
     } catch (e) {
+        if (claim.lost) return;   // another session is open: nothing here is about it
         showError(`Detection failed: ${e.message}`);
         $('detectCurrentResult').textContent = e.message;
     } finally {
-        detectionBusy = false;
-        setDetectionWorkersBusy(false);
+        endDetection(claim);
     }
 }
 
@@ -428,26 +464,26 @@ export async function runBatchDetection() {
     const pool = controllers.pool;
     const vc = controllers.video;
     if (state.isPlaying) vc.stopPlayback();
-    let board, options;
+    const abort = new AbortController();
+    let ticker = 0;
+    const claim = claimStep('Batch detection', progress, () => { abort.abort(); clearInterval(ticker); detectionOver(); });
+    let board, options, failed = '';
     try {
         options = getDetectionOptions();
         await waitForDetectionWorkers();
-        await resolvePreset();
+        claim.check();
+        await resolvePreset(claim);
+        claim.check();
+        failed = 'Board pattern probe failed: ';
+        board = await resolvePattern(getBoardFromForm(), options, claim);
+        claim.check();
     } catch (e) {
-        showError(e.message);
-        setDetectionWorkersBusy(false);
-        detectionBusy = false;
+        if (!claim.lost) showError(`${failed}${e.message}`);
+        endDetection(claim);
         return;
     }
-    try {
-        board = await resolvePattern(getBoardFromForm(), options);
-        state.board = board;
-    } catch (e) {
-        showError(`Board pattern probe failed: ${e.message}`);
-        setDetectionWorkersBusy(false);
-        return;
-    }
-    finally { detectionBusy = false; }
+    state.board = board;
+    detectionBusy = false;
     const { frames, stride } = plannedFrames();
     const nViews = state.views.length;
     // Enough per view for every worker to have a frame, and never fewer than 2 (as before): with
@@ -456,7 +492,6 @@ export async function runBatchDetection() {
     const totalJobs = frames.length * nViews;
 
     state.detectionRunning = true;
-    const abort = new AbortController();
     state.detectionAbort = abort;
     setEnabled('runDetectionBtn', false);
     setEnabled('detectCurrentBtn', false);
@@ -472,13 +507,16 @@ export async function runBatchDetection() {
     const store = new DetectionStore(viewNames());
     state.detections = store;
     state.sampledFrames = frames.slice();
-    state.thumbnails = new Map();
+    const thumbnails = state.thumbnails = new Map();
     state.liveDetection = null;
     resetDownstreamOfDetection();
+    // The results a calibration step was started from are gone, and so are those on screen.
+    claim.take('detection was run again');
+    emit('detections-cleared', {});
     for (const f of frames) store.touch(f);
 
     const t0 = performance.now();
-    let done = 0, failed = 0, lastUi = 0;
+    let done = 0, errors = 0, lastUi = 0;
     const perViewDone = new Array(nViews).fill(0);
     const decodedAtStart = state.views.reduce((a, v) => a + v.decoder.stats.decoded, 0);
     const update = (force) => {
@@ -491,10 +529,11 @@ export async function runBatchDetection() {
         progress.set(done / totalJobs, `${done} / ${totalJobs} · ${rate.toFixed(1)}/s · ETA ${fmtMs(eta * 1000)}`);
         $('detectionRate').textContent = `decoded ${state.views.reduce((a, v) => a + v.decoder.stats.decoded, 0) - decodedAtStart} frames for ${totalJobs} samples`;
     };
-    const ticker = setInterval(() => update(false), 200);
+    ticker = setInterval(() => update(false), 200);
 
     try {
         await pool.configure(board, options);
+        claim.check();
         const t1 = performance.now();
         await Promise.all(state.views.map(async (view, v) => {
             const inflight = new Set();
@@ -513,9 +552,9 @@ export async function runBatchDetection() {
                     }
                     const job = p.then((res) => {
                         store.set(frame, v, res);
-                        if (res.thumb) state.thumbnails.set(frame, res.thumb);
+                        if (res.thumb) thumbnails.set(frame, res.thumb);
                     }, (err) => {
-                        failed++;
+                        errors++;
                         store.set(frame, v, null);
                         log(`${view.name} frame ${frame}: detection error: ${err.message}`, 'debug');
                     }).finally(() => { inflight.delete(job); done++; perViewDone[v]++; });
@@ -527,13 +566,14 @@ export async function runBatchDetection() {
             await Promise.all(inflight);
             log(`${view.name}: decoded ${decoder.stats.decoded - decodedBefore} frames for ${frames.length} samples`, 'debug');
         }));
+        claim.check();
         const total = performance.now() - t0;
         clearInterval(ticker);
         update(true);
         const summary = store.summary(intInput('minCorners', 6));
         const avgMs = pool.stats.detections ? pool.stats.totalMs / pool.stats.detections : 0;
         const status = abort.signal.aborted ? 'cancelled' : 'complete';
-        log(`Batch detection ${status} in ${fmtMs(total)} (configure ${fmtMs(t1 - t0)}): ${done} detections, ${failed} errors, ` +
+        log(`Batch detection ${status} in ${fmtMs(total)} (configure ${fmtMs(t1 - t0)}): ${done} detections, ${errors} errors, ` +
             `${(done / (total / 1000)).toFixed(1)} det/s wall, ${avgMs.toFixed(0)} ms/detection in-worker; ` +
             `${summary.framesWithAnyDetection}/${frames.length} frames with a board, ${summary.framesAllViewsGood} good in all views; ` +
             `per view: ${state.views.map((v, i) => `${v.name}=${summary.perView[i]}`).join(' ')}`, abort.signal.aborted ? 'warn' : 'success');
@@ -547,18 +587,14 @@ export async function runBatchDetection() {
         emit('detections-changed', {});
         vc.redraw();
     } catch (e) {
+        if (claim.lost) return;   // another session is open: nothing here is about it
         clearInterval(ticker);
         progress.fail(e.message);
         setStageStatus('stage2', 'Failed', 'error');
         showError(`Batch detection failed: ${e.message}`);
         log(`Batch detection failed: ${e.stack || e.message}`, 'error');
     } finally {
-        state.detectionRunning = false;
-        state.detectionAbort = null;
-        setDetectionWorkersBusy(false);
-        $('cancelDetectionBtn').style.display = 'none';
-        setEnabled('runDetectionBtn', true);
-        setEnabled('detectCurrentBtn', true);
+        endDetection(claim);
     }
 }
 

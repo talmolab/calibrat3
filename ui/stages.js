@@ -100,14 +100,16 @@ export class Progress {
 }
 
 /**
- * A calibration step's claim on the open session (ui/session-claims.js). When another session
- * replaces that one, the step's progress bar goes and the log says its result is dropped; the
- * step itself stops at its next `claim.check()` and must then leave `state` and the screen alone.
+ * A detection's or calibration step's claim on the open session (ui/session-claims.js). When
+ * another session replaces that one, or a new batch detection the results the step started from,
+ * its progress bar goes, the log says its result is dropped, and `onLost` runs; the step itself
+ * stops at its next `claim.check()` and must then leave `state` and the screen alone.
  */
-export function claimStep(name, progress) {
-    return sessionClaims.work(() => {
-        progress.cancel();
-        log(`${name} was still running when another session was opened or loaded: its result is dropped`, 'warn');
+export function claimStep(name, progress = null, onLost = null) {
+    return sessionClaims.work((why) => {
+        if (progress) progress.cancel();
+        log(`${name} was still running when ${why}: its result is dropped`, 'warn');
+        if (onLost) onLost();
     });
 }
 
