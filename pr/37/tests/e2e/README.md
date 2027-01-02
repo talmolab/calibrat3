@@ -80,8 +80,8 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   a free port).
 - **`unopened-video-says-so.mjs`** — a session one or two of whose videos are missing, cut short,
   no video at all or without a frame opens with the others, and the error banner names those
-  cameras and the reason, also when board.toml could not be read either. Starts its server as the
-  five below do.
+  cameras and the reason: also when board.toml could not be read either, when no video opens, and
+  when the folder was opened for a saved session. Starts its server as the five below do.
 - **`session-replaced-while-calibrating.mjs`** — another session opened or loaded while Compute
   intrinsics, Compute extrinsics, bundle adjustment or Revert waits for a worker, once for each
   request they wait for (the worker's real answer is held back until the other session is in):

@@ -11,7 +11,7 @@
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { serve, reporter, openApp, openSample, opened, pickFolder, folders, detect, sessionJson, banner, SAMPLE_VIEWS } from './session-helpers.mjs';
+import { serve, reporter, openApp, openSample, opened, pickFolder, pickSessionFile, folders, detect, sessionJson, banner, waitBanner, SAMPLE_VIEWS } from './session-helpers.mjs';
 
 /** An MP4 whose header describes a 64 x 64 H.264 track, and which ends there (ffmpeg -movflags frag_keyframe+empty_moov, cut before the first fragment). */
 const NO_FRAMES = Buffer.from(
@@ -32,11 +32,9 @@ const status = (page) => page.evaluate(() => document.getElementById('stage1Stat
 
 /** Checks the banner: it names each of the `missing` cameras with its reason ({camera: part of the reason}), and no other camera. */
 function checkBanner(text, missing, when) {
-    for (const [view, why] of Object.entries(missing)) {
-        const said = (text || '').split(`${view} (`)[1] || '';
-        t.check(said && said.split(')')[0].includes(why), `${when}: the banner names ${view} and why`, text ?? 'no banner');
-    }
-    const open = SAMPLE_VIEWS.filter(v => !(v in missing) && (text || '').includes(`${v} (`));
+    const reason = (view) => new RegExp(`\\b${view}\\b[^(]*\\(([^;]*)`).exec(text || '')?.[1];   // "side, top (why); back (why)"
+    for (const [view, why] of Object.entries(missing)) t.check(reason(view)?.includes(why), `${when}: the banner names ${view} and why`, text ?? 'no banner');
+    const open = SAMPLE_VIEWS.filter(v => !(v in missing) && reason(v));
     t.check(!open.length, `${when}: it names no camera that is open`, `${open.join(', ')}: ${text}`);
 }
 
@@ -85,6 +83,40 @@ try {
         checkBanner(text, { side: 'no MP4 index', top: 'no MP4 index' }, 'two damaged videos');
         t.check(/board\.toml could not be read/.test(text || ''), 'two damaged videos and a damaged board.toml: the banner says both', text);
         console.log(`       the banner: ${text}`);
+    });
+
+    await t.scenario('none of the videos opens', async () => {
+        const dir = disk.make('all-cut-short', ['side', 'top']);
+        for (const v of ['side', 'top']) writeFileSync(path.join(dir, `${v}.mp4`), 'not a video');
+        await pickFolder(page, dir);
+        await waitBanner(page);
+        checkBanner(await banner(page), { side: 'no MP4 index', top: 'no MP4 index' }, 'none of the videos opens');
+        await page.evaluate(async () => { await window.__calibrat3.state.sessionLoading; });
+    });
+
+    await t.scenario('a saved session whose folder has a damaged video', async () => {
+        await openSample(page, 6);
+        const saved = await sessionJson(page);
+        const other = await openApp(browser, base, { init: () => {
+            window.showDirectoryPicker = async () => {
+                const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('damaged', { create: true });
+                for (const name of ['back.mp4', 'mid.mp4', 'side.mp4', 'top.mp4']) {
+                    const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+                    await w.write(name === 'back.mp4' ? 'not a video' : await (await fetch(`sample_session/${name}`)).blob()); await w.close();
+                }
+                return dir;
+            };
+        } });
+        await pickSessionFile(other, saved);
+        await opened(other);
+        const text = await banner(other);
+        checkBanner(text, { back: 'no MP4 index' }, 'a saved session whose folder has a damaged video');
+        t.check(/Session does not match the open videos/.test(text || ''), 'a saved session whose folder has a damaged video: the banner says the file does not fit, too', text);
+        await pickSessionFile(other, saved);
+        await other.waitForFunction(() => !document.getElementById('errorMsg').textContent.includes('could not be opened'), null, { timeout: 10000 }).catch(() => {});
+        t.check((await banner(other))?.startsWith('Session does not match'), 'the same file chosen again, the folder open: the banner says only that', await banner(other));
+        page.errors.push(...other.errors);
+        await other.close();
     });
 
     const unexpected = page.errors.filter(e => !/404|Failed to open (back|mid|side|top): /.test(e));

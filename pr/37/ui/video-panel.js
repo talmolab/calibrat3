@@ -140,7 +140,7 @@ export async function loadSession(session, claim) {
 
     if (state.views.length === 0) {
         setStageStatus('stage1', 'Failed', 'error');
-        showError('No video could be opened. Check the codec (H.264/H.265/VP8/VP9/AV1 via WebCodecs) and the folder layout.');
+        showError(`No video could be opened: ${unopened(session.views)}.`);
         return false;
     }
     // Bitmap cache budget. ImageBitmaps cost w*h*4 bytes. With many views the on-screen cells
@@ -178,6 +178,13 @@ export async function loadSession(session, claim) {
     log(`Session open in ${fmtMs(performance.now() - t0)}: ${state.views.length} synchronized views, ${state.totalFrames} frames`, 'success');
     emit('session-loaded', { session });
     return true;
+}
+
+/** The views loadSession could not open, in words, those with the same reason together: "side, top (no MP4 index …)"; '' when it opened all. */
+export function unopened(views) {
+    const byReason = new Map();
+    for (const v of views) if (v.openError) byReason.set(v.openError, [...(byReason.get(v.openError) || []), v.name]);
+    return [...byReason].map(([why, names]) => `${names.join(', ')} (${why})`).join('; ');
 }
 
 export function updateSeekbarVisual(frame) {
