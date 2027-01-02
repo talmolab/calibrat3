@@ -24,7 +24,8 @@ const CALIB_DIRS = ['calibration_images', 'calibration', 'calib', 'calibration_v
 
 /**
  * @typedef {{name:string, source: File|string, path:string, size?:number}} ViewSource
- * @typedef {{layout:'flat'|'nested'|'none', views:ViewSource[], board:object|null, boardPath:string|null, notes:string[], rootName?:string, dirHandle?:FileSystemDirectoryHandle}} SessionDescription
+ * @typedef {{layout:'flat'|'nested'|'none', views:ViewSource[], board:object|null, boardPath:string|null, boardError?:string|null, notes:string[], rootName?:string, dirHandle?:FileSystemDirectoryHandle}} SessionDescription
+ *   boardError: the board.toml that could not be read or parsed, and why; then `board` is null.
  *   dirHandle: the picked folder, only when it was opened with the File System Access API;
  *   exports open their save dialog there (ui/stage-export.js).
  */
@@ -73,7 +74,7 @@ export async function buildSession(entries) {
     views.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 
     // board.toml discovery
-    let board = null, boardPath = null;
+    let board = null, boardPath = null, boardError = null;
     const tomls = norm.filter(e => /(^|\/)board\.toml$/i.test(e.path));
     if (tomls.length) {
         const rank = (p) => (p.split('/').length === 1 ? 0 : (/^calibration\//i.test(p) ? 1 : 2));
@@ -84,10 +85,11 @@ export async function buildSession(entries) {
             boardPath = tomls[0].path;
             if (tomls.length > 1) notes.push(`${tomls.length} board.toml files found, using ${boardPath}`);
         } catch (e) {
-            notes.push(`Failed to parse ${tomls[0].path}: ${e.message}`);
+            boardError = `${tomls[0].path}: ${e.message}`;
+            notes.push(`Failed to parse ${boardError}`);
         }
     }
-    return { layout, views, board, boardPath, notes };
+    return { layout, views, board, boardPath, boardError, notes };
 }
 
 /** File System Access API: recursively list files up to `maxDepth` and build the session. */
@@ -127,12 +129,11 @@ export async function scanFileList(fileList) {
     return session;
 }
 
-/** Open the directory picker (Chromium) and scan it. Returns null if cancelled. */
+/** Open the directory picker (Chromium). Returns {handle} (for scanDirectoryHandle), null if cancelled, or {unsupported: true}. */
 export async function pickSessionFolder() {
     if (!('showDirectoryPicker' in window)) return { unsupported: true };
     try {
-        const handle = await window.showDirectoryPicker({ mode: 'read' });
-        return await scanDirectoryHandle(handle);
+        return { handle: await window.showDirectoryPicker({ mode: 'read' }) };
     } catch (e) {
         if (e.name === 'AbortError') return null;
         throw e;
@@ -143,12 +144,15 @@ export async function pickSessionFolder() {
 export async function loadSampleSession(base = 'sample_session') {
     const names = ['back', 'mid', 'side', 'top'];
     const views = names.map(n => ({ name: n, source: `${base}/${n}.mp4`, path: `${base}/${n}.mp4` }));
-    let board = null, boardPath = null;
+    const path = `${base}/board.toml`;
+    let board = null, boardPath = null, boardError = null;
     try {
-        const resp = await fetch(`${base}/board.toml`);
-        if (resp.ok) { board = parseBoardToml(await resp.text()).board; boardPath = `${base}/board.toml`; }
-    } catch (_) { /* optional */ }
-    return { layout: 'flat', views, board, boardPath, notes: [], rootName: base };
+        const resp = await fetch(path);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        board = parseBoardToml(await resp.text()).board;
+        boardPath = path;
+    } catch (e) { boardError = `${path}: ${e.message}`; }
+    return { layout: 'flat', views, board, boardPath, boardError, notes: [], rootName: base };
 }
 
 function stem(p) {

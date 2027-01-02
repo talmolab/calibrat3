@@ -36,7 +36,7 @@ export function setupExportStage() {
     on('extrinsics-changed', updateTomlPreview);
     on('intrinsics-changed', updateTomlPreview);
     on('detections-changed', updateTomlPreview);
-    on('session-loaded', updateTomlPreview);
+    on('session-closed', updateTomlPreview);
 }
 
 let warnedNoFolderSave = false;

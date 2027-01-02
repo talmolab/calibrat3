@@ -139,12 +139,16 @@ defaults); `fmtMs`. Imports: sba, geometry.
 
 ### calib/initialization.js
 `initApp()` — wires log panel, stages, video panel, loaders (sample / folder / saved
-session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`. A restored session
+session), global hotkeys (`X`, `{ }`), starts `DetectorPool` + `CalibWorker`. Every open and every
+saved session's load goes through `asked`, which holds its claim (ui/session-claims) from the click
+until it has ended: the last session asked for is the one open, and a saved session waits for the
+opens asked for before it. `useSessionBoard` fills the board form from board.toml, or reports one
+that could not be read (error banner) or is not there (log). A restored session
 redraws every stage, the TOML preview and the export buttons from the restored state, the parts
 the file leaves out too (a file without detections clears the open session's results from the
 screen); a file without a board leaves the board form as it is.
 Imports: ui/app-state, ui/log-panel, ui/stages, ui/video-panel, ui/stage-*, ui/events,
-ui/worker-controls, loading/folder-loader, import-export/session-save.
+ui/session-claims, ui/worker-controls, loading/folder-loader, import-export/session-save.
 
 ---
 
@@ -159,7 +163,16 @@ exclusions{intrinsics,extrinsics}, overlays, activeExclusion), `controllers`
 `resetDownstreamOfDetection`. Exposes `window.__calibrat3`. Imports: calib/board.
 
 ### ui/events.js
-`on(type, fn)`, `emit(type, payload)`. Event names documented in the file header.
+`on(type, fn)`, `emit(type, payload)`. Event names documented in the file header. `session-closed`
+comes as soon as another session starts to open: every stage clears what it shows of the old one
+there, not at `session-loaded`, which never comes when no video opens.
+
+### ui/session-claims.js
+Which session `state` holds, and which running work belongs to it; no DOM. `sessionClaims.request(onLost)`
+for an open or a saved session's load, `sessionClaims.work(onLost)` for a calibration step. A claim has
+`take()` (replace the session: running work and earlier requests lose their claims), `lost`, `check()`
+(throws `SessionReplaced`; call it right after each `await`, before writing), `earlier()`,
+`afterEarlier()` and `end()`. Imports: none.
 
 ### ui/log-panel.js
 Ring-buffer log with rAF-batched DOM flush. `initLogPanel`, `log(msg, level)`,
@@ -167,13 +180,16 @@ Ring-buffer log with rAF-batched DOM flush. `initLogPanel`, `log(msg, level)`,
 
 ### ui/stages.js
 `toggleStage/expandStage/collapseStage`, `setStageStatus`, `setupStageHeaders`,
-`Progress` (rAF-coalesced bar: show/set/hide/fail), `showError/hideError`, `$`, `el`,
-`numInput/intInput`, `setEnabled`, `errorColor`, `nextTick`.
+`Progress` (rAF-coalesced bar: show/set/hide/fail/cancel), `claimStep(name, progress)` (a calibration
+step's claim on the open session: when that is replaced, the bar goes and the log says the result is
+dropped), `showError/hideError`, `$`, `el`, `numInput/intInput`, `setEnabled`, `errorColor`, `nextTick`.
+Imports: log-panel, session-claims.
 
 ### ui/video-panel.js
 `setupVideoPanel()` (VideoController, transport, seekbar, overlay toggles, resize
-handle), `loadSession(sessionDesc)` (opens decoders in parallel, builds canvases,
-emits `session-loaded`), `updateFrameInfo`, `registerKeyHandler`.
+handle), `loadSession(sessionDesc, claim)` (closes the open session and emits `session-closed`, opens
+decoders in parallel, builds canvases, emits `session-loaded`; stops, writing nothing more, when a
+later request takes over), `updateFrameInfo`, `registerKeyHandler`.
 Imports: app-state, loading/video, log-panel, stages, overlays, events.
 
 ### ui/worker-controls.js
@@ -211,7 +227,9 @@ base). Colormaps `viridisLike`, `errorColormap`.
 
 ### ui/stage-detect.js
 Board form (`getBoardFromForm`, `setBoardForm`: also selects the preset the values are, or
-Auto for board.toml `preset = "auto"`), the Board preset select (Custom / Auto / the calib.io
+Auto for board.toml `preset = "auto"`; a file's board goes when its session closes, and the form is
+again what it was before, unless the user has changed it since; `setBoardSource`, the note beside
+"Board"), the Board preset select (Custom / Auto / the calib.io
 boards; a preset fills and locks the fields; `boardPresetChoice`), `?board=` / `?square=`
 URL parameters (`boardSetByUrl`: a URL board wins over board.toml), Auto (`resolvePreset`
 before the pattern probe: `pool.markers` on the current frame then up to 11 more, through
@@ -224,7 +242,8 @@ calib/board-identify, calib/frame-selection, calib/detection-options, log-panel,
 events, video-panel, worker-controls.
 
 ### ui/stage-intrinsics.js
-`setupIntrinsicsStage`, `computeIntrinsics` (per-camera worker requests with progress),
+`setupIntrinsicsStage`, `computeIntrinsics` (per-camera worker requests with progress; drops its
+result when another session was opened meanwhile, as do the extrinsics, bundle adjustment and revert),
 `renderResults` (table, strip of max error, swarm, gallery), `toggleIntrinsicsExclusion`,
 `stepWorst`. Imports: app-state, log-panel, stages, frame-strip, plots, gallery, events.
 
@@ -301,7 +320,9 @@ A pool that failed to start is dropped, so the next `resize`, `init` or `request
 ### loading/folder-loader.js
 `buildSession(entries)` (flat / nested layouts, board.toml discovery),
 `scanDirectoryHandle` (keeps the folder as `session.dirHandle`), `scanFileList`,
-`pickSessionFolder`, `loadSampleSession`, `VIDEO_EXT`. Imports: import-export/toml.
+`pickSessionFolder` (the picker alone: `{handle}` for `scanDirectoryHandle`), `loadSampleSession`,
+`VIDEO_EXT`. A board.toml that is there but can't be read or parsed is `session.boardError`.
+Imports: import-export/toml.
 
 ### loading/opencv-ready.js
 `waitForOpenCV(cvGlobal)` — resolves the initialized module for either UMD flavour.
@@ -392,7 +413,8 @@ with `--session-out` / `--report` next to the TOML.
 - `test-board`, `test-board-presets`, `test-board-identify`, `test-geometry`, `test-detection-store`, `test-covisibility`,
   `test-frame-selection`, `test-folder-loader`, `test-sba`, `test-toml`, `test-session-save` (a saved session
   restores as it was; each part in a shape the app never writes refuses the file, names the part
-  and changes nothing; frame numbers written as text restore as numbers).
+  and changes nothing; frame numbers written as text restore as numbers), `test-session-claims` (who
+  owns the state when opens, saved sessions and running steps overlap, in every order).
 - `cli/test-ffmpeg-frames.mjs` (Node only, needs ffmpeg) — ffmpeg frame N is the app's frame N
   on B-frame videos (H.264, fragmented H.264, fragmented HEVC) whose frames show their own
   number as a barcode (`cli/barcode-video.mjs`).

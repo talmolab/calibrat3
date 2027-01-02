@@ -33,6 +33,7 @@ const AUTO_ENOUGH = AUTO_SEARCH.enough;
 const AUTO_MAX_FRAMES = AUTO_SEARCH.maxFrames;
 
 let urlPreset = null;          // ?board= in the page URL: wins over a board.toml
+let formBeforeFile = null;     // the board form as it was before a file (board.toml, saved session) filled it
 let autoObservations = null;   // Auto's marker detections so far (cleared when a session opens)
 
 let strip = null, table = null, progress = null;
@@ -40,9 +41,9 @@ let detectionBusy = false;   // also guard preview / worker startup before a bat
 
 export function setupDetectStage() {
     progress = new Progress('detectionProgress');
-    for (const id of BOARD_FIELDS) $(id).addEventListener('change', onBoardFormChanged);
+    for (const id of BOARD_FIELDS) $(id).addEventListener('change', () => { formBeforeFile = null; onBoardFormChanged(); });
     buildPresetSelect();
-    $('boardPreset').addEventListener('change', () => applyPresetChoice($('boardPreset').value));
+    $('boardPreset').addEventListener('change', () => { formBeforeFile = null; applyPresetChoice($('boardPreset').value); });
     applyUrlBoard();
     onBoardFormChanged();
     $('targetSamples').addEventListener('input', updateSamplingInfo);
@@ -73,7 +74,8 @@ export function setupDetectStage() {
         emptyText: 'No frames match the filter',
     });
 
-    on('session-loaded', () => { autoObservations = null; updateSamplingInfo(); buildTableColumns(); state.liveDetection = null; $('detectionResults').style.display = 'none'; $('detectCurrentResult').textContent = ''; });
+    on('session-closed', () => { dropFileBoard(); autoObservations = null; updateSamplingInfo(); $('detectionResults').style.display = 'none'; $('detectCurrentResult').textContent = ''; });
+    on('session-loaded', () => { updateSamplingInfo(); buildTableColumns(); });
     on('frame', ({ frame }) => { strip.setCurrent(frame); if (state.detections && state.detections.has(frame)) table.setSelected(frame, { scroll: true }); });
 
     registerKeyHandler((e) => {
@@ -101,9 +103,13 @@ export function getBoardFromForm() {
 /**
  * Fill the form from a board config (board.toml, saved session). The preset select follows:
  * board.preset 'auto' selects Auto; values that are a calib.io board, value for value, select
- * that preset; anything else is Custom.
+ * that preset; anything else is Custom. What the file leaves out keeps the form's value. The
+ * form goes back to what it was when that session closes (dropFileBoard).
  */
 export function setBoardForm(board, sourceLabel = '') {
+    if (sourceLabel && !formBeforeFile) {
+        formBeforeFile = { values: BOARD_FIELDS.map(id => $(id).value), preset: boardPresetChoice() };
+    }
     if (board.boardX) $('boardX').value = board.boardX;
     if (board.boardY) $('boardY').value = board.boardY;
     if (board.squareLength) $('squareLength').value = board.squareLength;
@@ -115,6 +121,26 @@ export function setBoardForm(board, sourceLabel = '') {
     if (board.preset === 'auto') choice = 'auto';
     else { try { const p = presetForBoard(getBoardFromForm()); if (p) choice = p.id; } catch (_) { /* invalid values: Custom */ } }
     applyPresetChoice(choice, { fill: false });
+}
+
+/**
+ * The session whose file filled the board form is closed: its board goes with it, so that a folder
+ * without a readable board.toml never gets the last folder's. The form is again what it was before
+ * (the starting values, or what the user had entered). A board the user entered or changed by hand
+ * since stays; only the label naming the file goes.
+ */
+function dropFileBoard() {
+    setBoardSource('');
+    if (!formBeforeFile) return;
+    const { values, preset } = formBeforeFile;
+    formBeforeFile = null;
+    BOARD_FIELDS.forEach((id, i) => { $(id).value = values[i]; });
+    applyPresetChoice(preset, { fill: false });
+}
+
+/** The note beside "Board" saying where its values come from. A board from the page URL keeps its own. */
+export function setBoardSource(text) {
+    $('boardSource').textContent = urlPreset ? '(from the page URL)' : text;
 }
 
 // ---- board presets (calib/board-presets.js) ---------------------------------------

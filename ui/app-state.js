@@ -17,6 +17,8 @@ export const state = {
     sessionLayout: 'none',
     /** @type {FileSystemDirectoryHandle|null} the session folder, when opened with the directory picker (exports save there) */
     sessionDirHandle: null,
+    /** @type {Promise<void>|null} the last open or saved-session load asked for, while it is still going (calib/initialization.js) */
+    sessionLoading: null,
     currentFrame: 0,
     totalFrames: 0,
     fps: 30,

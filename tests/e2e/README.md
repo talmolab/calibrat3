@@ -78,6 +78,23 @@ Environment: `BASE=http://host:port` (default `http://localhost:8080`),
   after loading it with only the videos open: stage statuses, result sections, exclusion counts,
   TOML preview, Compute / Save / Export buttons. `BASE` (default: starts `python3 server.py` on
   a free port).
+- **`session-replaced-while-calibrating.mjs`** — another session opened or loaded while Compute
+  intrinsics, Compute extrinsics, bundle adjustment or Revert waits for a worker, once for each
+  request they wait for (the worker's real answer is held back until the other session is in):
+  what Save session writes and the screen stay that session's. A refused file or a folder without
+  videos leaves the running step to end as usual.
+- **`overlapping-session-opens.mjs`** — a session asked for while another is still finding its
+  files or opening its videos (the server's answer is held): a double click on Load sample session
+  opens four views, the last one asked for is the one open, a folder without videos stops nothing,
+  and a saved session waits for the open before it and is not applied to one asked for after it.
+- **`failed-open-closes-session.mjs`** — opening a session none of whose videos opens, over a
+  calibrated one: the old results leave the screen and Save session is off, also while a session
+  is still opening.
+- **`board-stays-with-its-session.mjs`** — after a folder with a 30 mm board.toml, a session whose
+  board.toml is missing, empty, wrong, unreadable or answered with 503 gets the form's own values
+  back, with an error banner when there is a file; a board typed by hand stays.
+  These four share `session-helpers.mjs` and start `python3 server.py` on a free port unless `BASE`
+  is set.
 - **`cli-parity.mjs`** — the command line (`cli/calibrate.mjs`, ffmpeg + Node) against the app
   on the same session. (1) Frame numbering: H.264 B-frame videos whose frames show their own
   number (regular and fragmented MP4) decoded by the app's `OnDemandVideoDecoder` and by
