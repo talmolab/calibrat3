@@ -105,6 +105,21 @@ test('a fragmented MP4 cut short (a crash) gives the frames whose bytes are all 
     }
 });
 
+test('a file without a moov is refused, not waited for: cut short before it was written, not an MP4, empty', async () => {
+    const regular = await clip('regular-60fps.mp4');   // +faststart: ftyp, moov, mdat
+    const ftyp = u32(regular, 0), moov = u32(regular, ftyp);
+    const mdatOnly = new Uint8Array(regular.length - moov);   // as a recorder leaves it that writes the moov last, and crashed
+    mdatOnly.set(regular.subarray(0, ftyp));
+    mdatOnly.set(regular.subarray(ftyp + moov), ftyp);
+    for (const [what, data] of [['cut short', mdatOnly], ['text', new TextEncoder().encode('not a video')], ['empty', new Uint8Array(0)]]) {
+        const result = await Promise.race([
+            load(data).then(() => 'opened', (e) => e.message),
+            new Promise(resolve => setTimeout(() => resolve('still waiting after 2 s'), 2000)),
+        ]);
+        assert.ok(/no MP4 index/.test(result), `${what}: ${result}`);
+    }
+});
+
 test('completeSamples keeps the decode-order prefix that is in the file', () => {
     const s = [{ offset: 0, size: 10 }, { offset: 10, size: 10 }, { offset: 20, size: 10 }];
     assert.equal(completeSamples(s, 30), s);

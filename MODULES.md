@@ -284,7 +284,7 @@ MP4 (empty moov, samples listed in each moof — campy's videos, ffmpeg `-movfla
 frag_keyframe`) it then walks the rest box by box, giving mp4box every moof but only
 each mdat's header, through a `chunkSize` read window (payloads of larger fragments
 are skipped). `completeSamples(samples, fileSize)` drops frames cut off at the end of
-a crashed file; `trackDurationSec(track, samples)` is the header's duration, or the
+a crashed file, and a file without a moov is refused; `trackDurationSec(track, samples)` is the header's duration, or the
 samples' when the header says 0. Exports: `readSampleTable`, `completeSamples`,
 `trackDurationSec`, `CHUNK_SIZE`. Imports: none.
 
