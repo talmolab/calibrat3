@@ -384,7 +384,8 @@ it can't decide, exit 3 with the app's message. `--list-boards`. Detector settin
 (`detectionArgs`): `--fast-markers`, `--min-markers`, `--marker-recovery`, `--min-marker-size`,
 `--marker-refinement`, `--max-threshold-window` → calib/detection-options, also used by the
 pattern probe; recorded in the report's `options.detection` and the session. Same defaults as the app's form.
-`--help` lists every option. Imports (besides the pipeline): calib/board-presets, calib/board-identify.
+A value flag given an empty value is a usage error, whichever flag it is (`refuseEmptyValues`, over
+the `OPTIONS` table). `--help` lists every option. Imports (besides the pipeline): calib/board-presets, calib/board-identify.
 
 ### cli/ffmpeg-video.mjs
 `probeVideo(file)` — the app's frame table (sample-table.js + mp4box: count, size, fps,
