@@ -174,9 +174,10 @@ try {
     // ---- the app
     const session = (name, cams) => { const d = disk.make(name, []); for (const [cam, file] of Object.entries(cams)) fs.copyFileSync(path.join(dir, file), path.join(d, `${cam}.mp4`)); return d; };
     const look = (page) => page.evaluate(() => {
+        const { views, detections } = window.__calibrat3.state;
         const blank = (c) => !c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v);
         return { status: document.getElementById('stage2Status').textContent, summary: document.getElementById('detectionSummary').textContent, title: document.getElementById('detectionSummary').title,
-            blank: window.__calibrat3.state.views.map(v => blank(v.canvas)), unread: window.__calibrat3.state.detections?.unread() };
+            blank: views.map(v => blank(v.canvas)), unread: views.map((_, v) => detections.frames().filter(f => detections.get(f, v) === null)) };
     });
     const run = async (folder) => {
         const page = await openApp(browser, base);
